@@ -5,18 +5,17 @@ dotenv.config();
 
 import http from 'http';
 import mongoose from "mongoose";
+
 import { ConnectDB } from "./configs/db.mjs";
 
 const PORT = process.env.PORT || 4000;
 let server;
+let shuttingDown = false;
 
 async function start() {
     try {
-
         await ConnectDB();
-        
         const { default: app } = await import("./app.mjs");
-
         server = http.createServer(app);
 
         server.listen(PORT, () => {
@@ -24,6 +23,10 @@ async function start() {
                 `server running at ${process.env.BACKEND_URL || `http://localhost:${PORT}`}`
             );
         });
+
+        server.on("error", (err) => {
+          console.error("HTTP server error:", err);
+        })
     } catch (err) {
         console.error("Failed to start server:", err);
         process.exit(1);
@@ -31,22 +34,35 @@ async function start() {
 }
 
 async function shutdown(signal) {
+  if (shuttingDown) return;
+
+  shuttingDown = true;
+
   console.log(`\nReceived ${signal}. Closing server...`);
 
   if (server) {
-    server.close(() => {
-      console.log("HTTP server closed");
+    await new Promise((resolve) => {
+      server.close((err) => {
+        if (err) {
+          console.error("HTTP server close failed:", err);
+        } else {
+          console.log("HTTP server closed");
+        }
+
+        resolve();
+      });
     });
   }
 
-  await mongoose.connection.close(false);
-  console.log("MongoDB connection closed");
+  if (mongoose.connection.readyState !== 0) {
+    await mongoose.connection.close(false);
+    console.log("MongoDB connection closed");
+  }
 
   process.exit(0);
 }
 
-["SIGINT", "SIGTERM"].forEach((signal) => {
-  process.on(signal, () => shutdown(signal));
-});
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));
 
 start();
