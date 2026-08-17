@@ -2,13 +2,34 @@
 
 import { z } from "zod";
 
-export const documentUploadSignatureSchema = z.object({}).strict();
+const PUBLIC_ROLES = [
+  "industry",
+  "recycler",
+  "buyer",
+];
+
+const CLOUDINARY_PUBLIC_ID_REGEX =
+  /^releaf\/registration\/[a-f0-9]{64}\/[^/]+$/;
+
+export const documentUploadSignatureSchema = z
+  .object({
+    purpose: z.enum([
+      "registration",
+      "resubmission",
+    ]),
+
+    role: z.enum(PUBLIC_ROLES),
+  })
+  .strict();
 
 export const documentCreateSchema = z
   .object({
     uploadToken: z
       .string()
-      .regex(/^[a-f0-9]{64}$/, "Invalid upload token"),
+      .regex(
+        /^[a-f0-9]{64}$/,
+        "Invalid upload token",
+      ),
 
     publicId: z
       .string()
@@ -16,8 +37,13 @@ export const documentCreateSchema = z
       .min(1)
       .max(500)
       .regex(
-        /^releaf\/registration\/[a-f0-9]{64}\/[^/]+$/,
+        CLOUDINARY_PUBLIC_ID_REGEX,
         "Invalid Cloudinary public ID",
       ),
+
+    purpose: z.enum([
+      "registration",
+      "resubmission",
+    ]),
   })
   .strict();

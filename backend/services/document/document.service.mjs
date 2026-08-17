@@ -2,8 +2,8 @@
 
 import { cloudinary } from "../../configs/cloudinary.mjs";
 
+import User from "../../models/users.model.mjs";
 import Document from "../../models/document.model.mjs";
-
 import RegistrationUploadSession from "../../models/registrationUploadSession.model.mjs";
 
 import {
@@ -16,12 +16,37 @@ import {
 
 const DOCUMENT_ACCESS_TTL_SECONDS = 5 * 60;
 
-export async function createDocumentUploadSignature({ authUser, role }) {
+function unauthorized(message = "Authentication required") {
+  return Object.assign(new Error(message), {
+    status: 401,
+  });
+}
+
+function forbidden(message) {
+  return Object.assign(new Error(message), {
+    status: 403,
+  });
+}
+
+function badRequest(message) {
+  return Object.assign(new Error(message), {
+    status: 400,
+  });
+}
+
+function conflict(message) {
+  return Object.assign(new Error(message), {
+    status: 409,
+  });
+}
+
+export async function createDocumentUploadSignature({
+  authUser,
+  role,
+  purpose,
+}) {
   if (!authUser) {
-    throw Object.assign(
-      new Error("Registration authentication is required"),
-      { status: 401 },
-    );
+    throw unauthorized("Registration authentication is required");
   }
 
   if (
@@ -29,26 +54,60 @@ export async function createDocumentUploadSignature({ authUser, role }) {
     typeof authUser.providerId !== "string" ||
     !authUser.providerId.trim()
   ) {
-    throw Object.assign(
-      new Error("Invalid Google authentication identity"),
-      { status: 401 },
-    );
+    throw unauthorized("Invalid Google authentication identity");
   }
 
   if (authUser.emailVerified !== true) {
-    throw Object.assign(
-      new Error("Verified Google email is required"),
-      { status: 403 },
-    );
+    throw forbidden("Verified Google email is required");
+  }
+
+  if (purpose !== "registration" && purpose !== "resubmission") {
+    throw badRequest("Invalid document upload purpose");
+  }
+
+  if (role !== "industry" && role !== "recycler" && role !== "buyer") {
+    throw badRequest("Invalid registration role");
   }
 
   const email = authUser.email?.trim().toLowerCase();
 
   if (!email) {
-    throw Object.assign(
-      new Error("Authenticated email is required"),
-      { status: 401 },
-    );
+    throw unauthorized("Authenticated email is required");
+  }
+
+  const existingUser = await User.findOne({
+    "auth.provider": "google",
+    "auth.providerId": authUser.providerId,
+  })
+    .select("_id role status contact.email")
+    .lean();
+
+  if (purpose === "registration") {
+    if (existingUser) {
+      throw conflict("An account already exists for this Google account");
+    }
+  }
+
+  if (purpose === "resubmission") {
+    if (!existingUser) {
+      throw Object.assign(new Error("Registration account not found"), {
+        status: 404,
+      });
+    }
+
+    if (existingUser.contact?.email !== email) {
+      throw unauthorized(
+        "Google identity email does not match the registered account",
+      );
+    }
+
+    if (existingUser.status !== "rejected") {
+      throw forbidden("Only rejected registrations can be re-submitted");
+    }
+
+    if (existingUser.role !== role) {
+      throw conflict("Registration role does not match the existing account");
+    }
   }
 
   const documentType = getRequiredDocumentType(role);
@@ -75,6 +134,8 @@ export async function createDocumentUploadSignature({ authUser, role }) {
     email,
 
     role,
+
+    purpose,
 
     expiresAt,
   });
@@ -129,41 +190,31 @@ export async function createDocumentUploadSignature({ authUser, role }) {
   };
 }
 
-/*
- * Generate a short-lived Cloudinary URL.
- *
- * IMPORTANT:
- * This function does not store the generated URL.
- *
- * Every call produces a fresh signed URL with a
- * five-minute expiration.
- */
 export async function createDocumentAccessUrl({ documentId, auth }) {
   if (!auth?.userId) {
-    throw Object.assign(
-      new Error("Authentication required"),
-      { status: 401 },
-    );
+    throw unauthorized();
   }
 
   if (!documentId) {
-    throw Object.assign(
-      new Error("Document ID is required"),
-      { status: 400 },
-    );
+    throw badRequest("Document ID is required");
   }
 
   const document = await Document.findById(documentId)
     .select(
-      "_id ownerId type storage.provider storage.publicId storage.resourceType storage.deliveryType storage.mimeType",
+      [
+        "_id",
+        "ownerId",
+        "storage.provider",
+        "storage.publicId",
+        "storage.resourceType",
+        "storage.deliveryType",
+        "storage.mimeType",
+      ].join(" "),
     )
     .lean();
 
   if (!document) {
-    throw Object.assign(
-      new Error("Document not found"),
-      { status: 404 },
-    );
+    throw Object.assign(new Error("Document not found"), { status: 404 });
   }
 
   const isOwner = document.ownerId.toString() === auth.userId;
@@ -171,31 +222,24 @@ export async function createDocumentAccessUrl({ documentId, auth }) {
   const isAdmin = auth.role === "admin";
 
   if (!isOwner && !isAdmin) {
-    throw Object.assign(
-      new Error("You are not authorized to access this document"),
-      { status: 403 },
-    );
+    throw forbidden("You are not authorized to access this document");
   }
 
   if (document.storage.provider !== "cloudinary") {
-    throw Object.assign(
-      new Error("Unsupported document storage provider"),
-      { status: 500 },
-    );
+    throw Object.assign(new Error("Unsupported document storage provider"), {
+      status: 500,
+    });
   }
 
   if (document.storage.resourceType !== "raw") {
-    throw Object.assign(
-      new Error("Invalid document resource type"),
-      { status: 500 },
-    );
+    throw Object.assign(new Error("Invalid document resource type"), {
+      status: 500,
+    });
   }
 
   if (document.storage.deliveryType !== "authenticated") {
     throw Object.assign(
-      new Error(
-        "Document is not stored as an authenticated asset",
-      ),
+      new Error("Document is not stored as an authenticated asset"),
       { status: 500 },
     );
   }
@@ -204,32 +248,22 @@ export async function createDocumentAccessUrl({ documentId, auth }) {
     typeof document.storage.publicId !== "string" ||
     !document.storage.publicId
   ) {
-    throw Object.assign(
-      new Error("Document storage identity is invalid"),
-      { status: 500 },
-    );
+    throw Object.assign(new Error("Document storage identity is invalid"), {
+      status: 500,
+    });
   }
 
-  /*
-   * Verify that the asset still exists and has
-   * the expected security properties.
-   */
   let resource;
 
   try {
-    resource = await cloudinary.api.resource(
-      document.storage.publicId,
-      {
-        resource_type: "raw",
-
-        type: "authenticated",
-      },
-    );
+    resource = await cloudinary.api.resource(document.storage.publicId, {
+      resource_type: "raw",
+      type: "authenticated",
+    });
   } catch {
-    throw Object.assign(
-      new Error("Document asset is unavailable"),
-      { status: 404 },
-    );
+    throw Object.assign(new Error("Document asset is unavailable"), {
+      status: 404,
+    });
   }
 
   if (
@@ -248,21 +282,13 @@ export async function createDocumentAccessUrl({ documentId, auth }) {
 
   const expiresAt = now + DOCUMENT_ACCESS_TTL_SECONDS;
 
-  /*
-   * Cloudinary explicitly supports
-   * private_download_url() for time-limited,
-   * signed access to private/authenticated assets.
-   */
   const url = cloudinary.utils.private_download_url(
     document.storage.publicId,
     "pdf",
     {
       resource_type: "raw",
-
       type: "authenticated",
-
       expires_at: expiresAt,
-
       attachment: false,
     },
   );

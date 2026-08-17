@@ -30,52 +30,52 @@ async function verifyRegistrationUpload({
   const email = authUser.email?.trim().toLowerCase();
 
   if (!email) {
-    throw Object.assign(
-      new Error("Authenticated email is required"),
-      { status: 401 },
-    );
+    throw Object.assign(new Error("Authenticated email is required"), {
+      status: 401,
+    });
   }
 
   const now = new Date();
 
   /*
-   * Atomic upload-session consumption.
+   * Registration uploads can only consume
+   * sessions explicitly created for the
+   * registration purpose.
    *
-   * Identity + role + expiry + unused state
-   * must all match.
+   * Identity + role + purpose + expiry +
+   * unused state are all checked atomically.
    */
-  const consumedSession =
-    await RegistrationUploadSession.findOneAndUpdate(
-      {
-        tokenHash,
+  const consumedSession = await RegistrationUploadSession.findOneAndUpdate(
+    {
+      tokenHash,
 
-        provider: "google",
+      provider: "google",
 
-        providerId: authUser.providerId,
+      providerId: authUser.providerId,
 
-        email,
+      email,
 
-        role,
+      role,
 
-        consumedAt: null,
+      purpose: "registration",
 
-        expiresAt: {
-          $gt: now,
-        },
+      consumedAt: null,
+
+      expiresAt: {
+        $gt: now,
       },
-
-      {
-        $set: {
-          consumedAt: now,
-        },
+    },
+    {
+      $set: {
+        consumedAt: now,
       },
+    },
+    {
+      session,
 
-      {
-        session,
-
-        new: true,
-      },
-    );
+      new: true,
+    },
+  );
 
   if (!consumedSession) {
     throw Object.assign(
@@ -88,10 +88,7 @@ async function verifyRegistrationUpload({
 
   const expectedPrefix = `${expectedFolder}/`;
 
-  if (
-    typeof publicId !== "string" ||
-    !publicId.startsWith(expectedPrefix)
-  ) {
+  if (typeof publicId !== "string" || !publicId.startsWith(expectedPrefix)) {
     throw Object.assign(
       new Error("Uploaded document does not belong to this registration"),
       { status: 400 },
@@ -101,60 +98,45 @@ async function verifyRegistrationUpload({
   let resource;
 
   try {
-    resource = await cloudinary.api.resource(
-      publicId,
-      {
-        resource_type: DOCUMENT_UPLOAD_CONFIG.allowedResourceType,
+    resource = await cloudinary.api.resource(publicId, {
+      resource_type: DOCUMENT_UPLOAD_CONFIG.allowedResourceType,
 
-        type: DOCUMENT_UPLOAD_CONFIG.allowedDeliveryType,
-      },
-    );
+      type: DOCUMENT_UPLOAD_CONFIG.allowedDeliveryType,
+    });
   } catch {
-    throw Object.assign(
-      new Error("Uploaded document could not be verified"),
-      { status: 400 },
-    );
+    throw Object.assign(new Error("Uploaded document could not be verified"), {
+      status: 400,
+    });
   }
 
   if (!resource || resource.public_id !== publicId) {
-    throw Object.assign(
-      new Error("Cloudinary asset identity mismatch"),
-      { status: 400 },
-    );
+    throw Object.assign(new Error("Cloudinary asset identity mismatch"), {
+      status: 400,
+    });
   }
 
   if (!resource.public_id.startsWith(expectedPrefix)) {
-    throw Object.assign(
-      new Error("Invalid document upload location"),
-      { status: 400 },
-    );
+    throw Object.assign(new Error("Invalid document upload location"), {
+      status: 400,
+    });
   }
 
-  if (
-    resource.resource_type !==
-    DOCUMENT_UPLOAD_CONFIG.allowedResourceType
-  ) {
-    throw Object.assign(
-      new Error("Invalid document resource type"),
-      { status: 400 },
-    );
+  if (resource.resource_type !== DOCUMENT_UPLOAD_CONFIG.allowedResourceType) {
+    throw Object.assign(new Error("Invalid document resource type"), {
+      status: 400,
+    });
   }
 
-  if (
-    resource.type !==
-    DOCUMENT_UPLOAD_CONFIG.allowedDeliveryType
-  ) {
-    throw Object.assign(
-      new Error("Invalid document delivery type"),
-      { status: 400 },
-    );
+  if (resource.type !== DOCUMENT_UPLOAD_CONFIG.allowedDeliveryType) {
+    throw Object.assign(new Error("Invalid document delivery type"), {
+      status: 400,
+    });
   }
 
   if (resource.format?.toLowerCase() !== "pdf") {
-    throw Object.assign(
-      new Error("Only PDF documents are allowed"),
-      { status: 400 },
-    );
+    throw Object.assign(new Error("Only PDF documents are allowed"), {
+      status: 400,
+    });
   }
 
   if (
@@ -162,10 +144,7 @@ async function verifyRegistrationUpload({
     resource.bytes <= 0 ||
     resource.bytes > DOCUMENT_UPLOAD_CONFIG.maxSizeBytes
   ) {
-    throw Object.assign(
-      new Error("Invalid document size"),
-      { status: 400 },
-    );
+    throw Object.assign(new Error("Invalid document size"), { status: 400 });
   }
 
   return {
@@ -179,22 +158,17 @@ async function verifyRegistrationUpload({
 
     sizeBytes: resource.bytes,
 
-    originalFilename:
-      resource.original_filename || "registration-document.pdf",
+    originalFilename: resource.original_filename || "registration-document.pdf",
 
     documentType: expectedDocumentType,
   };
 }
 
-export async function registerUser({
-  registrationData,
-  authUser,
-}) {
+export async function registerUser({ registrationData, authUser }) {
   if (!authUser) {
-    throw Object.assign(
-      new Error("Authenticated user is required"),
-      { status: 401 },
-    );
+    throw Object.assign(new Error("Authenticated user is required"), {
+      status: 401,
+    });
   }
 
   if (
@@ -202,32 +176,28 @@ export async function registerUser({
     typeof authUser.providerId !== "string" ||
     !authUser.providerId.trim()
   ) {
-    throw Object.assign(
-      new Error("Invalid Google authentication identity"),
-      { status: 401 },
-    );
+    throw Object.assign(new Error("Invalid Google authentication identity"), {
+      status: 401,
+    });
   }
 
   if (authUser.emailVerified !== true) {
-    throw Object.assign(
-      new Error("Verified Google email is required"),
-      { status: 403 },
-    );
+    throw Object.assign(new Error("Verified Google email is required"), {
+      status: 403,
+    });
   }
 
   const email = authUser.email?.trim().toLowerCase();
 
   if (!email) {
-    throw Object.assign(
-      new Error("Authenticated email is required"),
-      { status: 401 },
-    );
+    throw Object.assign(new Error("Authenticated email is required"), {
+      status: 401,
+    });
   }
 
   const documentType = getRequiredDocumentType(registrationData.role);
 
   let uploadedDocument;
-
   let committed = false;
 
   const session = await mongoose.startSession();
@@ -268,9 +238,7 @@ export async function registerUser({
 
     if (existingUser) {
       throw Object.assign(
-        new Error(
-          "An account already exists for this Google account or email",
-        ),
+        new Error("An account already exists for this Google account or email"),
         { status: 409 },
       );
     }
@@ -306,21 +274,12 @@ export async function registerUser({
     if (registrationData.role === "industry") {
       userData.industryProfile = registrationData.industryProfile;
     } else if (registrationData.role === "recycler") {
-      /*
-       * Preserve the original capacity exactly
-       * as declared by the recycler.
-       *
-       * No KLD -> kg/day conversion is performed.
-       */
       userData.recyclerProfile = registrationData.recyclerProfile;
     } else {
       userData.buyerProfile = registrationData.buyerProfile;
     }
 
-    const [createdUser] = await User.create(
-      [userData],
-      { session },
-    );
+    const [createdUser] = await User.create([userData], { session });
 
     const document = new Document({
       ownerId: createdUser._id,
@@ -361,10 +320,22 @@ export async function registerUser({
     });
 
     if (registrationData.role === "industry") {
+      createdUser.industryProfile = createdUser.industryProfile || {};
+
+      createdUser.industryProfile.cto = createdUser.industryProfile.cto || {};
+
       createdUser.industryProfile.cto.documentId = document._id;
     } else if (registrationData.role === "recycler") {
+      createdUser.recyclerProfile = createdUser.recyclerProfile || {};
+
+      createdUser.recyclerProfile.cto = createdUser.recyclerProfile.cto || {};
+
       createdUser.recyclerProfile.cto.documentId = document._id;
     } else {
+      createdUser.buyerProfile = createdUser.buyerProfile || {};
+
+      createdUser.buyerProfile.gst = createdUser.buyerProfile.gst || {};
+
       createdUser.buyerProfile.gst.documentId = document._id;
     }
 
@@ -386,8 +357,7 @@ export async function registerUser({
 
         type: document.type,
 
-        verificationStatus:
-          document.verification?.status || "pending",
+        verificationStatus: document.verification?.status || "pending",
       },
     };
   } catch (err) {
@@ -397,9 +367,7 @@ export async function registerUser({
 
     if (err?.code === 11000) {
       throw Object.assign(
-        new Error(
-          "An account already exists for this Google account or email",
-        ),
+        new Error("An account already exists for this Google account or email"),
         { status: 409 },
       );
     }

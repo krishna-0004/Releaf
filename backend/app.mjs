@@ -15,6 +15,7 @@ import errorHandler from "./middlewares/error.mjs";
 import documentRoutes from "./routes/document/document.routes.mjs"
 import registrationRoutes from "./routes/registration/registration.routes.mjs";
 import authRoutes from "./routes/auth/auth.routes.mjs";
+import adminRoutes from "./routes/admin/admin.routes.mjs";
 
 import "./utils/passport.mjs"
 
@@ -88,6 +89,7 @@ app.use("/api/health", healthRouters);
 app.use("/api/documents", documentRoutes)
 app.use("/api/registration", registrationRoutes);
 app.use("/api/auth", authRoutes);
+app.use("/api/admin", adminRoutes);
 
 app.get("/", (_req, res) => {
   res.status(200).json({

@@ -451,6 +451,10 @@ userSchema.index(
   { sparse: true, name: "idx_users_location_2dsphere",}
 );
 
+userSchema.index(
+  { status: 1, "approval.reviewedAt": -1, createdAt: -1 },
+  { name: "idx_users_status_reviewedAt_createdAt"},
+);
 const User = mongoose.model("User", userSchema);
 
 export default User;

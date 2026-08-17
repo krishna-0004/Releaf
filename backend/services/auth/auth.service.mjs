@@ -74,9 +74,7 @@ async function createRefreshSession({ userId, familyId }) {
 
   const resolvedFamilyId = familyId || generateTokenFamilyId();
 
-  const expiresAt = new Date(
-    Date.now() + AUTH_CONFIG.refreshTokenExpiresInMs,
-  );
+  const expiresAt = new Date(Date.now() + AUTH_CONFIG.refreshTokenExpiresInMs);
 
   const created = await RefreshToken.create({
     userId,
@@ -144,32 +142,23 @@ export async function loginWithGoogle({ googleUser }) {
     typeof googleUser.providerId !== "string" ||
     !googleUser.providerId
   ) {
-    throw Object.assign(
-      new Error("Invalid Google authentication identity"),
-      {
-        status: 401,
-      },
-    );
+    throw Object.assign(new Error("Invalid Google authentication identity"), {
+      status: 401,
+    });
   }
 
   if (googleUser.emailVerified !== true) {
-    throw Object.assign(
-      new Error("Google email must be verified"),
-      {
-        status: 403,
-      },
-    );
+    throw Object.assign(new Error("Google email must be verified"), {
+      status: 403,
+    });
   }
 
   const email = googleUser.email?.trim().toLowerCase();
 
   if (!email) {
-    throw Object.assign(
-      new Error("Google account email is required"),
-      {
-        status: 401,
-      },
-    );
+    throw Object.assign(new Error("Google account email is required"), {
+      status: 401,
+    });
   }
 
   const user = await User.findOne({
@@ -192,9 +181,7 @@ export async function loginWithGoogle({ googleUser }) {
    */
   if (user.contact.email !== email) {
     throw Object.assign(
-      new Error(
-        "Google identity email does not match the registered account",
-      ),
+      new Error("Google identity email does not match the registered account"),
       {
         status: 401,
       },
@@ -214,18 +201,14 @@ export async function loginWithGoogle({ googleUser }) {
   if (user.status !== "active") {
     return {
       registered: true,
-
       blocked: true,
-
       status: user.status,
-
       user: null,
     };
   }
 
   const accessToken = createAccessToken({
     userId: user._id,
-
     role: user.role,
   });
 
@@ -236,9 +219,7 @@ export async function loginWithGoogle({ googleUser }) {
   const lastLoginAt = new Date();
 
   await User.updateOne(
-    {
-      _id: user._id,
-    },
+    { _id: user._id },
 
     {
       $set: {
@@ -251,15 +232,10 @@ export async function loginWithGoogle({ googleUser }) {
 
   return {
     registered: true,
-
     blocked: false,
-
     user,
-
     accessToken,
-
     refreshToken: refreshSession.refreshToken,
-
     refreshExpiresAt: refreshSession.expiresAt,
   };
 }
@@ -285,12 +261,9 @@ async function performRefreshRotation(rawRefreshToken, tokenHash) {
     .lean();
 
   if (!token) {
-    throw Object.assign(
-      new Error("Invalid refresh token"),
-      {
-        status: 401,
-      },
-    );
+    throw Object.assign(new Error("Invalid refresh token"), {
+      status: 401,
+    });
   }
 
   const now = new Date();
@@ -299,12 +272,9 @@ async function performRefreshRotation(rawRefreshToken, tokenHash) {
    * Expiration is not reuse.
    */
   if (token.expiresAt <= now) {
-    throw Object.assign(
-      new Error("Refresh token expired"),
-      {
-        status: 401,
-      },
-    );
+    throw Object.assign(new Error("Refresh token expired"), {
+      status: 401,
+    });
   }
 
   /*
@@ -317,14 +287,11 @@ async function performRefreshRotation(rawRefreshToken, tokenHash) {
   if (token.replacedByTokenHash) {
     await revokeTokenFamily(token.familyId);
 
-    throw Object.assign(
-      new Error("Refresh token reuse detected"),
-      {
-        status: 401,
+    throw Object.assign(new Error("Refresh token reuse detected"), {
+      status: 401,
 
-        code: "REFRESH_TOKEN_REUSE",
-      },
-    );
+      code: "REFRESH_TOKEN_REUSE",
+    });
   }
 
   /*
@@ -335,12 +302,9 @@ async function performRefreshRotation(rawRefreshToken, tokenHash) {
    * administrative session revocation.
    */
   if (token.revokedAt) {
-    throw Object.assign(
-      new Error("Refresh token revoked"),
-      {
-        status: 401,
-      },
-    );
+    throw Object.assign(new Error("Refresh token revoked"), {
+      status: 401,
+    });
   }
 
   /*
@@ -368,12 +332,9 @@ async function performRefreshRotation(rawRefreshToken, tokenHash) {
       },
     );
 
-    throw Object.assign(
-      new Error("User no longer exists"),
-      {
-        status: 401,
-      },
-    );
+    throw Object.assign(new Error("User no longer exists"), {
+      status: 401,
+    });
   }
 
   if (user.status !== "active") {
@@ -393,12 +354,9 @@ async function performRefreshRotation(rawRefreshToken, tokenHash) {
       },
     );
 
-    throw Object.assign(
-      new Error("Account is not active"),
-      {
-        status: 403,
-      },
-    );
+    throw Object.assign(new Error("Account is not active"), {
+      status: 403,
+    });
   }
 
   /*
@@ -492,22 +450,16 @@ async function performRefreshRotation(rawRefreshToken, tokenHash) {
     if (latest?.replacedByTokenHash) {
       await revokeTokenFamily(token.familyId);
 
-      throw Object.assign(
-        new Error("Refresh token reuse detected"),
-        {
-          status: 401,
+      throw Object.assign(new Error("Refresh token reuse detected"), {
+        status: 401,
 
-          code: "REFRESH_TOKEN_REUSE",
-        },
-      );
+        code: "REFRESH_TOKEN_REUSE",
+      });
     }
 
-    throw Object.assign(
-      new Error("Refresh token is no longer valid"),
-      {
-        status: 401,
-      },
-    );
+    throw Object.assign(new Error("Refresh token is no longer valid"), {
+      status: 401,
+    });
   }
 
   /*
@@ -556,16 +508,10 @@ async function performRefreshRotation(rawRefreshToken, tokenHash) {
  * No raw refresh token is persisted.
  */
 export async function rotateRefreshToken(rawRefreshToken) {
-  if (
-    typeof rawRefreshToken !== "string" ||
-    rawRefreshToken.length < 40
-  ) {
-    throw Object.assign(
-      new Error("Invalid refresh token"),
-      {
-        status: 401,
-      },
-    );
+  if (typeof rawRefreshToken !== "string" || rawRefreshToken.length < 40) {
+    throw Object.assign(new Error("Invalid refresh token"), {
+      status: 401,
+    });
   }
 
   const tokenHash = hashRefreshToken(rawRefreshToken);
@@ -589,10 +535,7 @@ export async function rotateRefreshToken(rawRefreshToken) {
    * The Promise itself is stored temporarily.
    * The raw token is NOT stored.
    */
-  const rotationPromise = performRefreshRotation(
-    rawRefreshToken,
-    tokenHash,
-  );
+  const rotationPromise = performRefreshRotation(rawRefreshToken, tokenHash);
 
   refreshRotationFlights.set(tokenHash, rotationPromise);
 
@@ -605,16 +548,10 @@ export async function rotateRefreshToken(rawRefreshToken) {
    */
   rotationPromise.then(
     () => {
-      cleanupRefreshRotationFlight(
-        tokenHash,
-        rotationPromise,
-      );
+      cleanupRefreshRotationFlight(tokenHash, rotationPromise);
     },
     () => {
-      cleanupRefreshRotationFlight(
-        tokenHash,
-        rotationPromise,
-      );
+      cleanupRefreshRotationFlight(tokenHash, rotationPromise);
     },
   );
 

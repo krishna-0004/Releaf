@@ -43,6 +43,13 @@ const registrationUploadSessionSchema = new Schema(
       immutable: true,
     },
 
+    purpose: {
+      type: String,
+      enum: ["registration", "resubmission"],
+      required: true,
+      immutable: true,
+    },
+
     expiresAt: {
       type: Date,
       required: true,

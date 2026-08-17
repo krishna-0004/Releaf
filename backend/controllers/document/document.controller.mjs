@@ -9,7 +9,10 @@ export async function getUploadSignature(req, res, next) {
   try {
     const result = await createDocumentUploadSignature({
       authUser: req.registrationAuth,
-      role: req.registrationAuth.role,
+
+      role: req.validated.body.role,
+
+      purpose: req.validated.body.purpose,
     });
 
     return res.status(200).json({
@@ -25,6 +28,7 @@ export async function getDocumentAccessUrl(req, res, next) {
   try {
     const result = await createDocumentAccessUrl({
       documentId: req.validated.params.documentId,
+
       auth: req.auth,
     });
 

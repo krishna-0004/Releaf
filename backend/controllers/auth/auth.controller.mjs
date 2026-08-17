@@ -1,9 +1,17 @@
 // controllers/auth/auth.controller.mjs
-import { loginWithGoogle, rotateRefreshToken, revokeRefreshToken } from "../../services/auth/auth.service.mjs";
+import {
+  loginWithGoogle,
+  rotateRefreshToken,
+  revokeRefreshToken,
+} from "../../services/auth/auth.service.mjs";
 import { createRegistrationToken } from "../../utils/authTokens.mjs";
 import { generateCsrfToken } from "../../utils/csrf.mjs";
 import { AUTH_CONFIG } from "../../configs/auth.mjs";
-import { refreshCookieOptions, csrfCookieOptions, registrationCookieOptions } from "../../utils/cookieOptions.mjs";
+import {
+  refreshCookieOptions,
+  csrfCookieOptions,
+  registrationCookieOptions,
+} from "../../utils/cookieOptions.mjs";
 
 function getFrontendUrl() {
   const url = process.env.FRONTEND_URL;
@@ -40,11 +48,7 @@ export async function googleCallback(req, res, next) {
         registrationCookieOptions,
       );
 
-      res.cookie(
-        AUTH_CONFIG.csrfCookieName,
-        csrfToken,
-        csrfCookieOptions,
-      );
+      res.cookie(AUTH_CONFIG.csrfCookieName, csrfToken, csrfCookieOptions);
 
       return res.redirect(`${getFrontendUrl()}/register`);
     }
@@ -53,6 +57,23 @@ export async function googleCallback(req, res, next) {
      * Account exists but isn't active.
      */
     if (result.blocked) {
+      /*
+       * Rejected users are allowed to enter the
+       * re-submission flow.
+       *
+       * This does NOT authenticate them as an
+       * active application user.
+       *
+       * It only creates a short-lived registration
+       * authentication session bound to the same
+       * Google identity.
+       */
+      if (result.status === "rejected") {
+        issueRegistrationSession(res, googleUser);
+
+        return res.redirect(`${getFrontendUrl()}/register?mode=resubmit`);
+      }
+
       return res.redirect(
         `${getFrontendUrl()}/login?error=account_${result.status}`,
       );
@@ -70,11 +91,7 @@ export async function googleCallback(req, res, next) {
       refreshCookieOptions,
     );
 
-    res.cookie(
-      AUTH_CONFIG.csrfCookieName,
-      csrfToken,
-      csrfCookieOptions,
-    );
+    res.cookie(AUTH_CONFIG.csrfCookieName, csrfToken, csrfCookieOptions);
 
     return res.redirect(`${getFrontendUrl()}/auth/callback`);
   } catch (err) {
@@ -108,11 +125,7 @@ export async function refreshAccessToken(req, res, next) {
       refreshCookieOptions,
     );
 
-    res.cookie(
-      AUTH_CONFIG.csrfCookieName,
-      csrfToken,
-      csrfCookieOptions,
-    );
+    res.cookie(AUTH_CONFIG.csrfCookieName, csrfToken, csrfCookieOptions);
 
     return res.status(200).json({
       success: true,
@@ -134,19 +147,34 @@ export async function refreshAccessToken(req, res, next) {
      * The service itself is responsible for  revoking tokens when a security event actually occurs.
      */
     if (err?.code === "REFRESH_TOKEN_REUSE") {
-      res.clearCookie(
-        AUTH_CONFIG.refreshCookieName,
-        refreshCookieOptions,
-      );
+      res.clearCookie(AUTH_CONFIG.refreshCookieName, refreshCookieOptions);
 
-      res.clearCookie(
-        AUTH_CONFIG.csrfCookieName,
-        csrfCookieOptions,
-      );
+      res.clearCookie(AUTH_CONFIG.csrfCookieName, csrfCookieOptions);
     }
 
     return next(err);
   }
+}
+
+// helper
+
+function issueRegistrationSession(res, googleUser) {
+  const registrationToken = createRegistrationToken({
+    googleId: googleUser.providerId,
+    email: googleUser.email,
+    name: googleUser.name,
+    emailVerified: googleUser.emailVerified,
+  });
+
+  const csrfToken = generateCsrfToken();
+
+  res.cookie(
+    AUTH_CONFIG.registrationCookieName,
+    registrationToken,
+    registrationCookieOptions,
+  );
+
+  res.cookie(AUTH_CONFIG.csrfCookieName, csrfToken, csrfCookieOptions);
 }
 
 // Logout
@@ -154,15 +182,9 @@ export async function logout(req, res, next) {
   try {
     const refreshToken = req.cookies?.[AUTH_CONFIG.refreshCookieName];
     await revokeRefreshToken(refreshToken);
-    res.clearCookie(
-      AUTH_CONFIG.refreshCookieName,
-      refreshCookieOptions,
-    );
+    res.clearCookie(AUTH_CONFIG.refreshCookieName, refreshCookieOptions);
 
-    res.clearCookie(
-      AUTH_CONFIG.csrfCookieName,
-      csrfCookieOptions,
-    );
+    res.clearCookie(AUTH_CONFIG.csrfCookieName, csrfCookieOptions);
 
     res.clearCookie(
       AUTH_CONFIG.registrationCookieName,
