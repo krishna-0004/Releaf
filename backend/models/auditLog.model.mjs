@@ -177,6 +177,8 @@ const auditLogSchema = new Schema(
       immutable: true,
 
       enum: [
+        "user_registered",
+        "user_resubmitted",
         "user_approved",
         "user_rejected",
         "user_suspended",
@@ -324,6 +326,30 @@ auditLogSchema.index(
   { occurredAt: -1, },
   { name: "idx_auditLogs_occurredAt",}
 );
+
+
+const IMMUTABLE_AUDIT_OPERATIONS = [
+  "updateOne",
+  "updateMany",
+  "findOneAndUpdate",
+  "findByIdAndUpdate",
+  "replaceOne",
+  "findOneAndReplace",
+  "deleteOne",
+  "deleteMany",
+  "findOneAndDelete",
+  "findByIdAndDelete",
+];
+
+for (const operation of IMMUTABLE_AUDIT_OPERATIONS) {
+  auditLogSchema.pre(operation, function preventAuditMutation(next) {
+    next(
+      new Error(
+        "Audit logs are append-only and cannot be modified or deleted",
+      ),
+    );
+  });
+}
 
 // * Model
 const AuditLog = mongoose.model("AuditLog", auditLogSchema);

@@ -30,13 +30,6 @@ const sourceSchema = new Schema(
       ],
     },
 
-    /*
-     * Required for real business entities.
-     *
-     * May be omitted only when type === "System".
-     *
-     * This conditional rule belongs to Zod/service layer.
-     */
     id: {
       type: Schema.Types.ObjectId,
       immutable: true,
@@ -44,7 +37,7 @@ const sourceSchema = new Schema(
   },
   {
     _id: false,
-  }
+  },
 );
 
 /* -------------------------------------------------------------------------- */
@@ -53,58 +46,27 @@ const sourceSchema = new Schema(
 
 const notificationSchema = new Schema(
   {
-    /* ---------------------------------------------------------------------- */
-    /* Public Identifier                                                      */
-    /* ---------------------------------------------------------------------- */
-
     notificationId: {
       type: String,
-
       required: true,
-
       unique: true,
-
       immutable: true,
-
       uppercase: true,
 
       default: () =>
-        `NTF-${randomUUID()
-          .replace(/-/g, "")
-          .slice(0, 12)
-          .toUpperCase()}`,
+        `NTF-${randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()}`,
     },
 
     /* ---------------------------------------------------------------------- */
     /* Idempotency                                                             */
     /* ---------------------------------------------------------------------- */
 
-    /*
-     * Prevents duplicate notifications when the same
-     * business event is processed more than once.
-     *
-     * Examples:
-     *
-     * DEAL:<dealId>:<event>
-     *
-     * CLAIM:<claimId>:<event>:<userId>
-     *
-     * CREDIT:<ledgerId>:<event>
-     *
-     * SYSTEM:<eventId>
-     *
-     * The exact key-generation strategy belongs
-     * to the service layer.
-     */
     idempotencyKey: {
       type: String,
-
       required: true,
-
       trim: true,
-
+      minlength: 1,
       maxlength: 300,
-
       immutable: true,
     },
 
@@ -114,23 +76,18 @@ const notificationSchema = new Schema(
 
     userId: {
       type: Schema.Types.ObjectId,
-
       ref: "User",
-
       required: true,
-
       immutable: true,
     },
 
     /* ---------------------------------------------------------------------- */
-    /* Notification Type                                                      */
+    /* Category                                                                */
     /* ---------------------------------------------------------------------- */
 
     type: {
       type: String,
-
       required: true,
-
       immutable: true,
 
       enum: [
@@ -147,14 +104,12 @@ const notificationSchema = new Schema(
     },
 
     /* ---------------------------------------------------------------------- */
-    /* Notification Event                                                     */
+    /* Event                                                                   */
     /* ---------------------------------------------------------------------- */
 
     event: {
       type: String,
-
       required: true,
-
       immutable: true,
 
       enum: [
@@ -163,6 +118,7 @@ const notificationSchema = new Schema(
         "account_rejected",
         "account_suspended",
         "account_reactivated",
+        "account_resubmitted",
 
         /* Compliance */
         "compliance_warning",
@@ -215,30 +171,22 @@ const notificationSchema = new Schema(
     },
 
     /* ---------------------------------------------------------------------- */
-    /* User-Facing Content                                                    */
+    /* User-facing content                                                     */
     /* ---------------------------------------------------------------------- */
 
     title: {
       type: String,
-
       required: true,
-
       trim: true,
-
       maxlength: 200,
-
       immutable: true,
     },
 
     message: {
       type: String,
-
       required: true,
-
       trim: true,
-
       maxlength: 3000,
-
       immutable: true,
     },
 
@@ -248,14 +196,12 @@ const notificationSchema = new Schema(
 
     source: {
       type: sourceSchema,
-
       required: true,
-
       immutable: true,
     },
 
     /* ---------------------------------------------------------------------- */
-    /* Priority                                                               */
+    /* Priority                                                                */
     /* ---------------------------------------------------------------------- */
 
     priority: {
@@ -263,12 +209,7 @@ const notificationSchema = new Schema(
 
       required: true,
 
-      enum: [
-        "low",
-        "normal",
-        "high",
-        "critical",
-      ],
+      enum: ["low", "normal", "high", "critical"],
 
       default: "normal",
     },
@@ -277,45 +218,23 @@ const notificationSchema = new Schema(
     /* Read State                                                              */
     /* ---------------------------------------------------------------------- */
 
-    /*
-     * Mutable.
-     *
-     * Only notification state should update this field.
-     */
     read: {
       type: Boolean,
-
       default: false,
     },
 
-    /*
-     * Mutable.
-     *
-     * Set when notification becomes read.
-     */
     readAt: {
       type: Date,
     },
 
     /* ---------------------------------------------------------------------- */
-    /* Delivery State                                                          */
+    /* Delivery                                                                */
     /* ---------------------------------------------------------------------- */
 
-    /*
-     * Keep this because ReLeaf may process notifications
-     * asynchronously.
-     *
-     * If the final system is strictly in-app synchronous
-     * notifications, this field can later be removed.
-     */
     deliveryStatus: {
       type: String,
 
-      enum: [
-        "queued",
-        "delivered",
-        "failed",
-      ],
+      enum: ["queued", "delivered", "failed"],
 
       default: "queued",
     },
@@ -326,9 +245,7 @@ const notificationSchema = new Schema(
 
     deliveryFailureReason: {
       type: String,
-
       trim: true,
-
       maxlength: 1000,
     },
 
@@ -336,18 +253,10 @@ const notificationSchema = new Schema(
     /* Navigation                                                              */
     /* ---------------------------------------------------------------------- */
 
-    /*
-     * Frontend route/action.
-     *
-     * Presentation metadata only.
-     */
     actionUrl: {
       type: String,
-
       trim: true,
-
       maxlength: 2048,
-
       immutable: true,
     },
 
@@ -355,101 +264,51 @@ const notificationSchema = new Schema(
     /* Expiration                                                              */
     /* ---------------------------------------------------------------------- */
 
-    /*
-     * Optional business expiration.
-     *
-     * No TTL index is used because notifications may
-     * be retained as historical records.
-     */
     expiresAt: {
       type: Date,
     },
 
     /* ---------------------------------------------------------------------- */
-    /* Additional Metadata                                                     */
+    /* Presentation Metadata                                                   */
     /* ---------------------------------------------------------------------- */
 
-    /*
-     * Small presentation metadata only.
-     *
-     * Never store:
-     * - passwords
-     * - access tokens
-     * - refresh tokens
-     * - credentials
-     * - unnecessary sensitive information
-     */
     metadata: {
       type: Schema.Types.Mixed,
-
       default: undefined,
-
       immutable: true,
     },
 
     /* ---------------------------------------------------------------------- */
-    /* Business Timestamp                                                     */
+    /* Business Timestamp                                                      */
     /* ---------------------------------------------------------------------- */
 
-    /*
-     * Time at which the underlying business event occurred.
-     *
-     * createdAt:
-     * notification record creation time.
-     *
-     * occurredAt:
-     * actual business-event time.
-     */
     occurredAt: {
       type: Date,
-
       required: true,
-
       default: Date.now,
-
       immutable: true,
     },
   },
   {
     timestamps: true,
-
     minimize: true,
-  }
+  },
 );
 
 /* -------------------------------------------------------------------------- */
 /* Indexes                                                                    */
 /* -------------------------------------------------------------------------- */
 
-/*
- * CRITICAL:
- *
- * Prevents duplicate notifications caused by:
- *
- * - request retries
- * - worker retries
- * - duplicate queue messages
- * - application restarts
- * - repeated business-event processing
- */
 notificationSchema.index(
   {
     idempotencyKey: 1,
   },
   {
     unique: true,
-
     name: "uq_notifications_idempotencyKey",
-  }
+  },
 );
 
-/*
- * Primary notification inbox.
- *
- * Query:
- * "Give me this user's notifications,
- * newest first."
- */
 notificationSchema.index(
   {
     userId: 1,
@@ -457,15 +316,9 @@ notificationSchema.index(
   },
   {
     name: "idx_notifications_user_createdAt",
-  }
+  },
 );
 
-/*
- * Primary unread-notification query.
- *
- * Query:
- * "Give me this user's unread notifications."
- */
 notificationSchema.index(
   {
     userId: 1,
@@ -474,17 +327,9 @@ notificationSchema.index(
   },
   {
     name: "idx_notifications_user_read_createdAt",
-  }
+  },
 );
 
-/*
- * User + notification category.
- *
- * Useful for:
- * - deal notifications
- * - credit notifications
- * - restoration notifications
- */
 notificationSchema.index(
   {
     userId: 1,
@@ -493,15 +338,9 @@ notificationSchema.index(
   },
   {
     name: "idx_notifications_user_type_createdAt",
-  }
+  },
 );
 
-/*
- * Source history.
- *
- * Example:
- * "Find notifications generated by this Deal."
- */
 notificationSchema.index(
   {
     "source.type": 1,
@@ -510,15 +349,9 @@ notificationSchema.index(
   },
   {
     name: "idx_notifications_source_createdAt",
-  }
+  },
 );
 
-/*
- * Delivery worker queue.
- *
- * Used only if asynchronous notification processing
- * is enabled.
- */
 notificationSchema.index(
   {
     deliveryStatus: 1,
@@ -526,35 +359,23 @@ notificationSchema.index(
   },
   {
     name: "idx_notifications_deliveryStatus_createdAt",
-  }
+  },
 );
 
-/*
- * Expiration maintenance.
- *
- * Sparse because expiration is optional.
- *
- * Application/service layer decides whether to
- * hide, archive, or otherwise process expired records.
- */
 notificationSchema.index(
   {
     expiresAt: 1,
   },
   {
     sparse: true,
-
     name: "idx_notifications_expiresAt",
-  }
+  },
 );
 
 /* -------------------------------------------------------------------------- */
 /* Model                                                                      */
 /* -------------------------------------------------------------------------- */
 
-const Notification = mongoose.model(
-  "Notification",
-  notificationSchema
-);
+const Notification = mongoose.model("Notification", notificationSchema);
 
 export default Notification;

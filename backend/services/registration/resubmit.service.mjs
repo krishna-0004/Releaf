@@ -17,6 +17,10 @@ import {
 
 import { cleanupCloudinaryAsset } from "../../utils/cloudinaryCleanup.mjs";
 
+import { createNotification } from "../notification/notification.service.mjs";
+
+import { createAuditLog } from "../audit/audit.service.mjs";
+
 function createError(message, status, code) {
   return Object.assign(new Error(message), {
     status,
@@ -54,18 +58,6 @@ async function verifyResubmissionUpload({
 
   const now = new Date();
 
-  /*
-   * Consume the upload session atomically.
-   *
-   * The upload token is bound to:
-   * - Google provider
-   * - exact Google provider ID
-   * - authenticated email
-   * - registration role
-   * - resubmission purpose
-   * - expiration
-   * - unused state
-   */
   const consumedSession = await RegistrationUploadSession.findOneAndUpdate(
     {
       tokenHash,
@@ -86,13 +78,16 @@ async function verifyResubmissionUpload({
         $gt: now,
       },
     },
+
     {
       $set: {
         consumedAt: now,
       },
     },
+
     {
       session,
+
       new: true,
     },
   );
@@ -104,11 +99,8 @@ async function verifyResubmissionUpload({
     );
   }
 
-  /*
-   * The Cloudinary public ID must belong to the
-   * exact folder generated from this upload token.
-   */
   const expectedFolder = generateUploadFolder(uploadToken);
+
   const expectedPrefix = `${expectedFolder}/`;
 
   if (typeof publicId !== "string" || !publicId.startsWith(expectedPrefix)) {
@@ -123,6 +115,7 @@ async function verifyResubmissionUpload({
   try {
     resource = await cloudinary.api.resource(publicId, {
       resource_type: DOCUMENT_UPLOAD_CONFIG.allowedResourceType,
+
       type: DOCUMENT_UPLOAD_CONFIG.allowedDeliveryType,
     });
   } catch {
@@ -157,27 +150,8 @@ async function verifyResubmissionUpload({
     throw createError("Invalid document size", 400);
   }
 
-  /*
-   * Generate the Cloudinary delivery URL only after
-   * the asset has been fully verified.
-   *
-   * The URL is signed and short-lived.
-   * It is NOT used as the authorization mechanism;
-   * access to this document is still controlled by
-   * the backend access-url endpoint.
-   */
-  const secureUrl = cloudinary.url(resource.public_id, {
-    secure: true,
-    resource_type: resource.resource_type,
-    type: resource.type,
-    sign_url: true,
-    expires_at: Math.floor(Date.now() / 1000) + 5 * 60,
-  });
-
   return {
     publicId: resource.public_id,
-
-    secureUrl,
 
     resourceType: resource.resource_type,
 
@@ -193,7 +167,11 @@ async function verifyResubmissionUpload({
   };
 }
 
-export async function resubmitRegistration({ registrationData, authUser }) {
+export async function resubmitRegistration({
+  registrationData,
+  authUser,
+  requestMetadata,
+}) {
   if (!authUser) {
     throw createError("Authenticated user is required", 401);
   }
@@ -226,13 +204,6 @@ export async function resubmitRegistration({ registrationData, authUser }) {
   try {
     session.startTransaction();
 
-    /*
-     * The database is authoritative.
-     *
-     * The registration JWT proves the Google
-     * identity, but the existing User record
-     * determines whether resubmission is allowed.
-     */
     const user = await User.findOne({
       "auth.provider": "google",
 
@@ -271,6 +242,8 @@ export async function resubmitRegistration({ registrationData, authUser }) {
       throw createError("Only rejected registrations can be re-submitted", 409);
     }
 
+    const previousStatus = user.status;
+
     uploadedDocument = await verifyResubmissionUpload({
       uploadToken: registrationData.document.uploadToken,
 
@@ -285,12 +258,6 @@ export async function resubmitRegistration({ registrationData, authUser }) {
       session,
     });
 
-    /*
-     * Replace the submitted profile data.
-     *
-     * The role itself cannot change because it
-     * was verified against the existing account.
-     */
     user.company = registrationData.company;
 
     user.contact = {
@@ -308,10 +275,6 @@ export async function resubmitRegistration({ registrationData, authUser }) {
       user.buyerProfile = registrationData.buyerProfile;
     }
 
-    /*
-     * Return the application to the
-     * Admin approval queue.
-     */
     user.status = "pending";
 
     user.profileCompleted = true;
@@ -329,13 +292,6 @@ export async function resubmitRegistration({ registrationData, authUser }) {
     user.approval.resubmissionCount =
       (user.approval.resubmissionCount || 0) + 1;
 
-    /*
-     * Every resubmission receives a new
-     * immutable document record.
-     *
-     * The previous document remains available
-     * for audit/history purposes.
-     */
     const document = new Document({
       ownerId: user._id,
 
@@ -349,8 +305,6 @@ export async function resubmitRegistration({ registrationData, authUser }) {
         provider: "cloudinary",
 
         publicId: uploadedDocument.publicId,
-
-        secureUrl: uploadedDocument.secureUrl,
 
         resourceType: uploadedDocument.resourceType,
 
@@ -376,10 +330,6 @@ export async function resubmitRegistration({ registrationData, authUser }) {
       session,
     });
 
-    /*
-     * Point the current profile to the
-     * newest submitted document.
-     */
     if (registrationData.role === "industry") {
       user.industryProfile = user.industryProfile || {};
 
@@ -406,11 +356,99 @@ export async function resubmitRegistration({ registrationData, authUser }) {
       validateModifiedOnly: true,
     });
 
-    /*
-     * The user update, document creation,
-     * and upload-session consumption commit
-     * atomically.
-     */
+    const now = new Date();
+
+    /* ---------------------------------------------------------------------- */
+    /* Audit                                                                   */
+    /* ---------------------------------------------------------------------- */
+
+    await createAuditLog({
+      actor: {
+        userId: user._id,
+        role: user.role,
+      },
+
+      action: "user_resubmitted",
+
+      target: {
+        type: "User",
+        id: user._id,
+      },
+
+      description: "User re-submitted a previously rejected registration.",
+
+      changes: {
+        fields: [
+          "status",
+          "profileCompleted",
+          "profileCompletedAt",
+          "approval.resubmissionCount",
+          "approval.rejectionReason",
+        ],
+
+        before: {
+          status: previousStatus,
+
+          resubmissionCount: user.approval.resubmissionCount - 1,
+        },
+
+        after: {
+          status: "pending",
+
+          resubmissionCount: user.approval.resubmissionCount,
+        },
+      },
+
+      metadata: {
+        documentId: document._id.toString(),
+
+        documentType: document.type,
+      },
+
+      request: requestMetadata,
+
+      occurredAt: now,
+
+      session,
+    });
+
+    /* ---------------------------------------------------------------------- */
+    /* Notification                                                            */
+    /* ---------------------------------------------------------------------- */
+
+    await createNotification({
+      userId: user._id,
+
+      type: "account",
+
+      event: "account_resubmitted",
+
+      title: "Registration resubmitted",
+
+      message:
+        "Your updated registration has been submitted successfully and is waiting for Admin review.",
+
+      source: {
+        type: "User",
+
+        id: user._id,
+      },
+
+      priority: "normal",
+
+      actionUrl: "/registration/status",
+
+      metadata: {
+        resubmissionCount: user.approval.resubmissionCount,
+      },
+
+      occurredAt: now,
+
+      idempotencyKey: `USER:${user._id}:ACCOUNT_RESUBMITTED:${user.approval.resubmissionCount}`,
+
+      session,
+    });
+
     await session.commitTransaction();
 
     committed = true;
@@ -418,9 +456,13 @@ export async function resubmitRegistration({ registrationData, authUser }) {
     return {
       user: {
         id: user._id,
+
         role: user.role,
+
         status: user.status,
+
         profileCompleted: user.profileCompleted,
+
         resubmissionCount: user.approval.resubmissionCount,
       },
 
@@ -448,11 +490,6 @@ export async function resubmitRegistration({ registrationData, authUser }) {
   } finally {
     await session.endSession();
 
-    /*
-     * If MongoDB did not commit, the Cloudinary
-     * asset is not referenced by a committed
-     * document, so clean it up.
-     */
     if (!committed && uploadedDocument) {
       await cleanupCloudinaryAsset({
         publicId: uploadedDocument.publicId,

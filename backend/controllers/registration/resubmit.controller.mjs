@@ -9,12 +9,27 @@ import {
   csrfCookieOptions,
 } from "../../utils/cookieOptions.mjs";
 
+function getRequestMetadata(req) {
+  return {
+    requestId: typeof req.id === "string" ? req.id : undefined,
+
+    ipAddress: req.ip,
+
+    userAgent:
+      typeof req.get === "function" ? req.get("user-agent") : undefined,
+
+    source: "web",
+  };
+}
+
 export async function resubmit(req, res, next) {
   try {
     const result = await resubmitRegistration({
       registrationData: req.validated.body,
 
       authUser: req.registrationAuth,
+
+      requestMetadata: getRequestMetadata(req),
     });
 
     res.clearCookie(
