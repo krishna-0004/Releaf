@@ -1,9 +1,10 @@
+# ai/run.py
 import os
 
 import uvicorn
 
 
-def main():
+def main() -> None:
     uvicorn.run(
         "app.main:app",
         host=os.getenv("AI_HOST", "0.0.0.0"),
