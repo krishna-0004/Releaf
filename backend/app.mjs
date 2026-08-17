@@ -6,14 +6,18 @@ import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
 import compression from "compression";
 import morgan from "morgan";
-// import passport from "passport";
+import passport from "passport";
 
 import healthRouters from "./routes/health.mjs";
 
-import mongoSanitize from "./middlewares/mongoSanitize.mjs";
 import errorHandler from "./middlewares/error.mjs";
 
-// import "./utils/passport.mjs"
+import documentRoutes from "./routes/document/document.routes.mjs"
+import registrationRoutes from "./routes/registration/registration.routes.mjs";
+import authRoutes from "./routes/auth/auth.routes.mjs";
+
+import "./utils/passport.mjs"
+
 const app = express();
 
 const isProduction = process.env.NODE_ENV === "production";
@@ -52,16 +56,15 @@ app.use(
 app.use(express.json({ limit: "200kb" }));
 app.use(express.urlencoded({ extended: false, limit: "50kb" }));
 app.use(cookieParser());
+app.use(passport.initialize());
 
 // * Genral Middleware
 app.use(compression());
-app.use(mongoSanitize);
 
 app.use(
   morgan(isProduction ? ":method :url :status :response-time ms" : "dev"),
 );
 
-// app.use(passport.initialize());
 
 //* rate limiting
 
@@ -81,6 +84,10 @@ app.use(globalLimiter);
 
 // ROUTES
 app.use("/api/health", healthRouters);
+
+app.use("/api/documents", documentRoutes)
+app.use("/api/registration", registrationRoutes);
+app.use("/api/auth", authRoutes);
 
 app.get("/", (_req, res) => {
   res.status(200).json({

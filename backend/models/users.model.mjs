@@ -205,23 +205,34 @@ const recyclerProfileSchema = new Schema(
       default: [],
     },
     
-    // * Original declared processing capacity. Used for displaying/storing the Recycler's registered operational capacity.
+     /*
+     * Keep the original declared capacity.
+     *
+     * Do NOT convert KLD into kg/day here.
+     *
+     * KLD is a volume/day measurement and cannot
+     * safely be converted to mass/day without a
+     * defined material density/business conversion.
+     *
+     * Marketplace matching must perform an explicit
+     * domain-specific conversion when its business
+     * rules are finalized.
+     */
     processingCapacity: {
       value: {
         type: Number,
         min: 0,
       },
+
       unit: {
         type: String,
-        enum: ["tonnes_day", "kld"],
+        enum: [
+          "tonnes_day",
+          "kld",
+        ],
       },
     },
 
-    // * Normalized capacity used by Marketplace matching. Module 7 performs quantity/capacity matching in kg/day.    
-    processingCapacityKgPerDay: {
-      type: Number,
-      min: 0,
-    },
     cto: {
       consentNumber: {
         type: String,

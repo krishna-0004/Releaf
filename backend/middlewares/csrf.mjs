@@ -1,13 +1,24 @@
-// csrf.mjs
+// middlewares/csrf.mjs
 import { verifyCsrf } from "../utils/csrf.mjs";
 
-export function csrfProtect(req, res, next) {
-  const writeMethods = ["POST", "PATCH", "PUT", "DELETE"];
-  if (!writeMethods.includes(req.method)) return next();
+const WRITE_METHODS = new Set([
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+]);
 
-  if (!verifyCsrf(req)) {
-    return res.status(403).json({ message: "Invalid CSRF token" });
+export function csrfProtect(req, res, next) {
+  if (!WRITE_METHODS.has(req.method)) {
+    return next();
   }
 
-  next();
+  if (!verifyCsrf(req)) {
+    return res.status(403).json({
+      success: false,
+      message: "Invalid CSRF token",
+    });
+  }
+
+  return next();
 }

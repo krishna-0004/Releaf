@@ -152,13 +152,13 @@ const storageSchema = new Schema(
       default: "upload",
     },
 
-    // Canonical secure delivery URL. Required because the application and AI extraction service use this reference to retrieve the document.
-    secureUrl: {
-      type: String,
-      required: true,
-      trim: true,
-      maxlength: 2048,
-    },
+     /*
+     * DO NOT store a Cloudinary delivery URL.
+     *
+     * Authenticated document URLs are generated
+     * server-side on demand and expire shortly after
+     * generation.
+     */
     mimeType: {
       type: String,
       required: true,

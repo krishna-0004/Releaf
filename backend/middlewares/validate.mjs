@@ -6,30 +6,30 @@ export function validate(schema) {
     try {
       req.validated = req.validated || {};
 
-      // BODY
       if (schema.body) {
         req.validated.body = schema.body.parse(req.body ?? {});
       } else if (!schema.query && !schema.params) {
-        // backward compatibility (body-only schemas)
         req.validated.body = schema.parse(req.body ?? {});
       }
 
-      // QUERY
       if (schema.query) {
         req.validated.query = schema.query.parse(req.query ?? {});
       }
 
-      // PARAMS
       if (schema.params) {
         req.validated.params = schema.params.parse(req.params ?? {});
       }
 
-      next();
+      return next();
     } catch (err) {
       return res.status(400).json({
         success: false,
         message: "Validation failed",
-        errors: err.errors ?? err.message,
+        errors:
+          err.issues?.map((issue) => ({
+            path: issue.path,
+            message: issue.message,
+          })) ?? [],
       });
     }
   };
@@ -37,15 +37,18 @@ export function validate(schema) {
 
 export function validateObjectIdParam(paramName) {
   return (req, res, next) => {
-    const val = req.params?.[paramName];
+    const value = req.params?.[paramName];
 
-    if (!mongoose.Types.ObjectId.isValid(val)) {
+    if (
+      typeof value !== "string" ||
+      !mongoose.Types.ObjectId.isValid(value)
+    ) {
       return res.status(400).json({
         success: false,
         message: `Invalid ${paramName}`,
       });
     }
 
-    next();
+    return next();
   };
 }
