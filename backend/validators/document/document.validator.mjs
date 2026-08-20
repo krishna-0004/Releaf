@@ -47,3 +47,15 @@ export const documentCreateSchema = z
     ]),
   })
   .strict();
+
+  export const documentExtractionSchema =
+  z
+    .object({
+      documentType: z.enum([
+        "cto",
+        "gst_certificate",
+        "lab_report",
+        "certificate_of_analysis",
+      ]),
+    })
+    .strict();

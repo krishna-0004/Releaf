@@ -1,17 +1,23 @@
 # ai/app/main.py
+
+import asyncio
 import logging
-import time
+import re
 import uuid
 from contextlib import asynccontextmanager
+from typing import Callable
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.health import router as health_router
+from app.api.routes import router as api_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
-
+from app.providers.nvidia import NVIDIAProvider
+from app.services.extraction import ExtractionError
 
 settings = get_settings()
 
@@ -20,117 +26,194 @@ configure_logging(settings.log_level)
 logger = logging.getLogger(__name__)
 
 
+def _new_request_id() -> str:
+    return str(uuid.uuid4())
+
+
+def _safe_request_id(value: str | None) -> str:
+    if not value:
+        return _new_request_id()
+
+    value = value.strip()
+
+    if len(value) > 128 or not re.fullmatch(
+        r"[A-Za-z0-9._:-]+",
+        value,
+    ):
+        return _new_request_id()
+
+    return value
+
+
+def _error_response(
+    request: Request,
+    status_code: int,
+    code: str,
+    message: str,
+) -> JSONResponse:
+    request_id = getattr(request.state, "request_id", None)
+
+    if not request_id:
+        request_id = _new_request_id()
+
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "error": {
+                "code": code,
+                "message": message,
+                "requestId": request_id,
+            },
+        },
+        headers={
+            settings.request_id_header: request_id,
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """
-    Application startup/shutdown lifecycle.
-
-    Keep this lightweight. Real external resources will be initialized
-    here only when later steps actually require them.
-    """
-
     app.state.settings = settings
-
-    logger.info(
-        "Starting %s v%s in %s environment",
-        settings.service_name,
-        settings.service_version,
-        settings.environment,
+    app.state.extraction_semaphore = asyncio.Semaphore(
+        settings.max_concurrent_extractions
     )
 
-    yield
+    provider: NVIDIAProvider | None = None
 
-    logger.info(
-        "Shutting down %s",
-        settings.service_name,
-    )
+    if settings.environment == "production":
+        if not settings.service_api_key:
+            raise RuntimeError(
+                "AI_SERVICE_API_KEY is required in production."
+            )
+
+        if not settings.nvidia_api_key:
+            raise RuntimeError(
+                "NVIDIA_API_KEY is required in production."
+            )
+
+        if not settings.allowed_document_hosts:
+            raise RuntimeError(
+                "AI_ALLOWED_DOCUMENT_HOSTS is required in production."
+            )
+
+    if settings.cors_enabled and not settings.cors_origins:
+        raise RuntimeError(
+            "AI_CORS_ORIGINS must contain at least one origin when CORS is enabled."
+        )
+
+    try:
+        provider = NVIDIAProvider(settings)
+        app.state.nvidia_provider = provider
+
+        logger.info(
+            "ReLeaf AI service started environment=%s version=%s",
+            settings.environment,
+            settings.service_version,
+        )
+
+        yield
+    finally:
+        if provider is not None:
+            try:
+                await provider.close()
+            except Exception:
+                logger.exception("NVIDIA provider cleanup failed.")
+
+        logger.info("ReLeaf AI service shutdown completed.")
 
 
 app = FastAPI(
     title=settings.service_name,
     version=settings.service_version,
-    description="AI service for ReLeaf 2.0.",
+    description="Document AI service for ReLeaf 2.0.",
     lifespan=lifespan,
 )
-
 
 if settings.cors_enabled and settings.cors_origins:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.cors_origins),
         allow_credentials=False,
-        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Authorization", "Content-Type", settings.request_id_header],
+        allow_methods=["GET", "POST"],
+        allow_headers=[
+            "Content-Type",
+            settings.request_id_header,
+            settings.service_auth_header,
+        ],
     )
+
+
+@app.middleware("http")
+async def request_size_middleware(
+    request: Request,
+    call_next: Callable,
+):
+    if request.method in {"POST", "PUT", "PATCH"}:
+        content_length = request.headers.get("content-length")
+
+        if content_length:
+            try:
+                declared_size = int(content_length)
+            except ValueError:
+                return _error_response(
+                    request,
+                    400,
+                    "INVALID_CONTENT_LENGTH",
+                    "Invalid Content-Length header.",
+                )
+
+            if declared_size < 0:
+                return _error_response(
+                    request,
+                    400,
+                    "INVALID_CONTENT_LENGTH",
+                    "Invalid Content-Length header.",
+                )
+
+            if declared_size > settings.max_request_body_bytes:
+                return _error_response(
+                    request,
+                    413,
+                    "REQUEST_BODY_TOO_LARGE",
+                    "Request body is too large.",
+                )
+        else:
+            body = await request.body()
+
+            if len(body) > settings.max_request_body_bytes:
+                return _error_response(
+                    request,
+                    413,
+                    "REQUEST_BODY_TOO_LARGE",
+                    "Request body is too large.",
+                )
+
+    return await call_next(request)
 
 
 @app.middleware("http")
 async def request_context_middleware(
     request: Request,
-    call_next,
+    call_next: Callable,
 ):
-    """
-    Add a request ID to every request.
-
-    If the caller already supplies a request ID, preserve it.
-    Otherwise generate a new one.
-
-    The ID is useful for correlating backend and AI-service logs.
-    """
-
-    incoming_request_id = request.headers.get(
-        settings.request_id_header
-    )
-
-    request_id = (
-        incoming_request_id.strip()
-        if incoming_request_id and incoming_request_id.strip()
-        else str(uuid.uuid4())
+    request_id = _safe_request_id(
+        request.headers.get(settings.request_id_header)
     )
 
     request.state.request_id = request_id
 
-    start_time = time.perf_counter()
-
     try:
         response = await call_next(request)
     except Exception:
-        duration_ms = (time.perf_counter() - start_time) * 1000
-
         logger.exception(
-            "Unhandled request error | method=%s path=%s request_id=%s duration_ms=%.2f",
-            request.method,
-            request.url.path,
+            "Unhandled request exception request_id=%s",
             request_id,
-            duration_ms,
         )
-
-        return JSONResponse(
-            status_code=500,
-            content={
-                "error": {
-                    "code": "INTERNAL_SERVER_ERROR",
-                    "message": "An unexpected server error occurred.",
-                    "requestId": request_id,
-                }
-            },
-            headers={
-                settings.request_id_header: request_id,
-            },
-        )
-
-    duration_ms = (time.perf_counter() - start_time) * 1000
+        raise
 
     response.headers[settings.request_id_header] = request_id
-
-    logger.info(
-        "Request completed | method=%s path=%s status=%s request_id=%s duration_ms=%.2f",
-        request.method,
-        request.url.path,
-        response.status_code,
-        request_id,
-        duration_ms,
-    )
+    response.headers.setdefault("Cache-Control", "no-store")
 
     return response
 
@@ -138,38 +221,61 @@ async def request_context_middleware(
 @app.middleware("http")
 async def security_headers_middleware(
     request: Request,
-    call_next,
+    call_next: Callable,
 ):
-    """
-    Add conservative security headers.
-
-    These are safe defaults for the API service and do not contain
-    application-specific security policy.
-    """
-
     response = await call_next(request)
 
     response.headers.setdefault(
         "X-Content-Type-Options",
         "nosniff",
     )
-
     response.headers.setdefault(
         "X-Frame-Options",
         "DENY",
     )
-
     response.headers.setdefault(
         "Referrer-Policy",
         "no-referrer",
     )
-
     response.headers.setdefault(
-        "Cache-Control",
-        "no-store",
+        "Permissions-Policy",
+        "camera=(), microphone=(), geolocation=()",
     )
+    response.headers.setdefault("Cache-Control", "no-store")
 
     return response
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    request: Request,
+    exc: RequestValidationError,
+):
+    return _error_response(
+        request,
+        422,
+        "VALIDATION_ERROR",
+        "Request validation failed.",
+    )
+
+
+@app.exception_handler(ExtractionError)
+async def extraction_exception_handler(
+    request: Request,
+    exc: ExtractionError,
+):
+    logger.warning(
+        "Document extraction failed request_id=%s reason=%s",
+        getattr(request.state, "request_id", "unknown"),
+        str(exc),
+    )
+
+    return _error_response(
+        request,
+        502,
+        "DOCUMENT_EXTRACTION_FAILED",
+        str(exc),
+    )
 
 
 @app.exception_handler(Exception)
@@ -177,39 +283,18 @@ async def unhandled_exception_handler(
     request: Request,
     exc: Exception,
 ):
-    """
-    Final safety net for unexpected application errors.
-
-    Never expose exception details, stack traces, API keys, prompts,
-    provider responses, or internal implementation details to clients.
-    """
-
-    request_id = getattr(
-        request.state,
-        "request_id",
-        str(uuid.uuid4()),
-    )
-
     logger.exception(
-        "Unhandled application exception | method=%s path=%s request_id=%s",
-        request.method,
-        request.url.path,
-        request_id,
+        "Unexpected server error request_id=%s",
+        getattr(request.state, "request_id", "unknown"),
     )
 
-    return JSONResponse(
-        status_code=500,
-        content={
-            "error": {
-                "code": "INTERNAL_SERVER_ERROR",
-                "message": "An unexpected server error occurred.",
-                "requestId": request_id,
-            }
-        },
-        headers={
-            settings.request_id_header: request_id,
-        },
+    return _error_response(
+        request,
+        500,
+        "INTERNAL_SERVER_ERROR",
+        "An unexpected server error occurred.",
     )
 
 
 app.include_router(health_router)
+app.include_router(api_router)

@@ -5,6 +5,8 @@ import {
   createDocumentAccessUrl,
 } from "../../services/document/document.service.mjs";
 
+import { extractDocumentWithAI } from "../../services/document/documentAI.service.mjs";
+
 export async function getUploadSignature(req, res, next) {
   try {
     const result = await createDocumentUploadSignature({
@@ -31,6 +33,29 @@ export async function getDocumentAccessUrl(req, res, next) {
 
       auth: req.auth,
     });
+
+    return res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function extractDocument(req, res, next) {
+  try {
+    const result =
+      await extractDocumentWithAI({
+        documentId:
+          req.validated.params.documentId,
+
+        documentType:
+          req.validated.body.documentType,
+
+        documentUrl:
+          req.documentAIUrl,
+      });
 
     return res.status(200).json({
       success: true,

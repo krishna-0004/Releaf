@@ -8,7 +8,7 @@ import { requireRegistrationAuth } from "../../middlewares/registrationAuth.mjs"
 import { requireAuth } from "../../middlewares/auth.mjs";
 import { csrfProtect } from "../../middlewares/csrf.mjs";
 import { documentUploadSignatureSchema } from "../../validators/document/document.validator.mjs";
-import { getUploadSignature, getDocumentAccessUrl } from "../../controllers/document/document.controller.mjs";
+import { getUploadSignature, getDocumentAccessUrl, extractDocument } from "../../controllers/document/document.controller.mjs";
 
 const router = express.Router();
 
@@ -61,6 +61,28 @@ router.get(
       .strict(),
   }),
   getDocumentAccessUrl,
+);
+
+router.post(
+  "/:documentId/extract",
+  documentAccessLimiter,
+  requireAuth,
+  validate({
+    params: z
+      .object({
+        documentId: z
+          .string()
+          .regex(
+            /^[a-f\d]{24}$/i,
+            "Invalid documentId",
+          ),
+      })
+      .strict(),
+
+    body:
+      documentExtractionSchema,
+  }),
+  extractDocument,
 );
 
 export default router;
