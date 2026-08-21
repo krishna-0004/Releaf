@@ -1,14 +1,18 @@
-import { useState } from "react";
+// src/App.jsx
+
+import { BrowserRouter } from "react-router-dom";
+
+import { AuthProvider } from "./context/AuthContext.jsx";
+import AppRoutes from "./routes/AppRoutes.jsx";
+
 import "./App.css";
 
-function App() {
-  const [count, setCount] = useState(0);
-
+export default function App() {
   return (
-    <>
-      <h1 class="text-3xl font-bold underline">ReLeaf</h1>
-    </>
+    <BrowserRouter>
+      <AuthProvider>
+        <AppRoutes />
+      </AuthProvider>
+    </BrowserRouter>
   );
 }
-
-export default App;

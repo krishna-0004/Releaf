@@ -93,6 +93,19 @@ export async function googleCallback(req, res, next) {
 
     res.cookie(AUTH_CONFIG.csrfCookieName, csrfToken, csrfCookieOptions);
 
+    console.log("[OAuth] Active login successful");
+
+    console.log("[OAuth] User:", {
+      id: result.user._id.toString(),
+      role: result.user.role,
+      status: result.user.status,
+    });
+
+    console.log("[OAuth] Refresh cookie:", {
+      name: AUTH_CONFIG.refreshCookieName,
+      hasToken: Boolean(result.refreshToken),
+    });
+
     return res.redirect(`${getFrontendUrl()}/auth/callback`);
   } catch (err) {
     return next(err);

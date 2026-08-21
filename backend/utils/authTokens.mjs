@@ -86,6 +86,7 @@ export function createRegistrationToken({ googleId, email, name, emailVerified }
       issuer: AUTH_CONFIG.registrationTokenIssuer,
       audience: AUTH_CONFIG.registrationTokenAudience,
       jwtid: crypto.randomUUID(),
+      algorithm: "HS256",
     },
   );
 }

@@ -1,0 +1,139 @@
+// src/context/AuthContext.jsx
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+
+import { useLocation } from "react-router-dom";
+
+import {
+  logout as logoutRequest,
+  refreshAccessToken,
+} from "../services/auth.service.js";
+
+const AuthContext = createContext(null);
+
+export function AuthProvider({ children }) {
+  const [accessToken, setAccessTokenState] = useState(null);
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  const location = useLocation();
+
+  useEffect(() => {
+    let mounted = true;
+
+    async function initializeAuth() {
+      /*
+       * Login and registration pages do not need
+       * an application authentication refresh.
+       */
+      const publicPath =
+        location.pathname === "/login" ||
+        location.pathname === "/register" ||
+        location.pathname === "/register/details";
+
+      /*
+       * The OAuth callback DOES need a refresh because
+       * the backend has just created the refresh cookie.
+       */
+      if (publicPath) {
+        if (mounted) {
+          setAccessTokenState(null);
+          setUser(null);
+          setLoading(false);
+        }
+
+        return;
+      }
+
+      try {
+        const session = await refreshAccessToken();
+
+        if (!mounted) {
+          return;
+        }
+
+        setAccessTokenState(session.accessToken);
+        setUser(session.user);
+      } catch (error) {
+        if (!mounted) {
+          return;
+        }
+
+        setAccessTokenState(null);
+        setUser(null);
+
+        if (import.meta.env.DEV) {
+          console.error(
+            "[ReLeaf Auth] Session restore failed:",
+            error,
+          );
+        }
+      } finally {
+        if (mounted) {
+          setLoading(false);
+        }
+      }
+    }
+
+    initializeAuth();
+
+    return () => {
+      mounted = false;
+    };
+  }, [location.pathname]);
+
+  const logout = useCallback(async () => {
+    try {
+      await logoutRequest();
+    } finally {
+      setAccessTokenState(null);
+      setUser(null);
+    }
+  }, []);
+
+  const isAuthenticated = Boolean(
+    accessToken && user,
+  );
+
+  const value = useMemo(
+    () => ({
+      accessToken,
+      user,
+      loading,
+      isAuthenticated,
+      logout,
+    }),
+    [
+      accessToken,
+      user,
+      loading,
+      isAuthenticated,
+      logout,
+    ],
+  );
+
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const context = useContext(AuthContext);
+
+  if (!context) {
+    throw new Error(
+      "useAuth must be used inside AuthProvider.",
+    );
+  }
+
+  return context;
+}

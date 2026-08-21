@@ -9,6 +9,25 @@ import { register } from "../../controllers/registration/registration.controller
 import { resubmit } from "../../controllers/registration/resubmit.controller.mjs";
 const router = express.Router();
 
+router.get(
+  "/session",
+  requireRegistrationAuth,
+  (req, res) => {
+    return res.status(200).json({
+      success: true,
+      data: {
+        registration: {
+          provider: req.registrationAuth.provider,
+          email: req.registrationAuth.email,
+          name: req.registrationAuth.name,
+          emailVerified:
+            req.registrationAuth.emailVerified,
+        },
+      },
+    });
+  },
+);
+
 router.post(
   "/",
   requireRegistrationAuth,
