@@ -11,9 +11,7 @@ export async function getUploadSignature(req, res, next) {
   try {
     const result = await createDocumentUploadSignature({
       authUser: req.registrationAuth,
-
       role: req.validated.body.role,
-
       purpose: req.validated.body.purpose,
     });
 
@@ -45,17 +43,15 @@ export async function getDocumentAccessUrl(req, res, next) {
 
 export async function extractDocument(req, res, next) {
   try {
-    const result =
-      await extractDocumentWithAI({
-        documentId:
-          req.validated.params.documentId,
+    const result = await extractDocumentWithAI({
+      documentId: req.validated.params.documentId,
 
-        documentType:
-          req.validated.body.documentType,
+      documentType: req.validated.body.documentType,
 
-        documentUrl:
-          req.documentAIUrl,
-      });
+      auth: req.auth,
+
+      requestId: req.id || req.headers["x-request-id"] || undefined,
+    });
 
     return res.status(200).json({
       success: true,

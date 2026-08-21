@@ -29,6 +29,10 @@ const extractionSchema = new Schema(
       type: Date,
     },
 
+    startedAt: {
+      type: Date,
+    },
+
     // * Technical failure reason. Do not store sensitive document content here.
     failureReason: {
       type: String,
@@ -44,6 +48,18 @@ const extractionSchema = new Schema(
 
     confirmedAt: {
       type: Date,
+    },
+
+    backendRequestId: {
+      type: String,
+      trim: true,
+      maxlength: 128,
+    },
+
+    aiRequestId: {
+      type: String,
+      trim: true,
+      maxlength: 128,
     },
   },
   { _id: false }
@@ -388,6 +404,17 @@ documentSchema.index(
     sparse: true,
     name: "idx_documents_restoration_location_2dsphere",
   }
+);
+
+documentSchema.index(
+  {
+    "extraction.status": 1,
+    createdAt: -1,
+  },
+  {
+    name:
+      "idx_documents_extraction_status_createdAt",
+  },
 );
 
 const Document = mongoose.model("Document", documentSchema);

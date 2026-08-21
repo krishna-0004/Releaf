@@ -17,27 +17,27 @@ import {
 const DOCUMENT_ACCESS_TTL_SECONDS = 5 * 60;
 
 function unauthorized(message = "Authentication required") {
-  return Object.assign(new Error(message), {
-    status: 401,
-  });
+  return Object.assign(new Error(message), { status: 401 });
 }
 
 function forbidden(message) {
-  return Object.assign(new Error(message), {
-    status: 403,
-  });
+  return Object.assign(new Error(message), { status: 403 });
 }
 
 function badRequest(message) {
-  return Object.assign(new Error(message), {
-    status: 400,
-  });
+  return Object.assign(new Error(message), { status: 400 });
 }
 
 function conflict(message) {
-  return Object.assign(new Error(message), {
-    status: 409,
-  });
+  return Object.assign(new Error(message), { status: 409 });
+}
+
+function notFound(message) {
+  return Object.assign(new Error(message), { status: 404 });
+}
+
+function serverError(message) {
+  return Object.assign(new Error(message), { status: 500 });
 }
 
 export async function createDocumentUploadSignature({
@@ -90,9 +90,7 @@ export async function createDocumentUploadSignature({
 
   if (purpose === "resubmission") {
     if (!existingUser) {
-      throw Object.assign(new Error("Registration account not found"), {
-        status: 404,
-      });
+      throw notFound("Registration account not found");
     }
 
     if (existingUser.contact?.email !== email) {
@@ -126,29 +124,19 @@ export async function createDocumentUploadSignature({
 
   await RegistrationUploadSession.create({
     tokenHash,
-
     provider: "google",
-
     providerId: authUser.providerId,
-
     email,
-
     role,
-
     purpose,
-
     expiresAt,
   });
 
   const signatureParams = {
     folder,
-
     resource_type: DOCUMENT_UPLOAD_CONFIG.allowedResourceType,
-
     type: DOCUMENT_UPLOAD_CONFIG.allowedDeliveryType,
-
     allowed_formats: DOCUMENT_UPLOAD_CONFIG.allowedFormats.join(","),
-
     timestamp,
   };
 
@@ -165,9 +153,7 @@ export async function createDocumentUploadSignature({
     apiKey: process.env.CLOUDINARY_API_KEY,
 
     signature,
-
     timestamp,
-
     folder,
 
     resourceType: DOCUMENT_UPLOAD_CONFIG.allowedResourceType,
@@ -214,10 +200,12 @@ export async function createDocumentAccessUrl({ documentId, auth }) {
     .lean();
 
   if (!document) {
-    throw Object.assign(new Error("Document not found"), { status: 404 });
+    throw notFound("Document not found");
   }
 
-  const isOwner = document.ownerId.toString() === auth.userId;
+  const ownerId = document.ownerId?.toString();
+
+  const isOwner = ownerId === String(auth.userId);
 
   const isAdmin = auth.role === "admin";
 
@@ -226,31 +214,22 @@ export async function createDocumentAccessUrl({ documentId, auth }) {
   }
 
   if (document.storage.provider !== "cloudinary") {
-    throw Object.assign(new Error("Unsupported document storage provider"), {
-      status: 500,
-    });
+    throw serverError("Unsupported document storage provider");
   }
 
   if (document.storage.resourceType !== "raw") {
-    throw Object.assign(new Error("Invalid document resource type"), {
-      status: 500,
-    });
+    throw serverError("Invalid document resource type");
   }
 
   if (document.storage.deliveryType !== "authenticated") {
-    throw Object.assign(
-      new Error("Document is not stored as an authenticated asset"),
-      { status: 500 },
-    );
+    throw serverError("Document is not stored as an authenticated asset");
   }
 
   if (
     typeof document.storage.publicId !== "string" ||
     !document.storage.publicId
   ) {
-    throw Object.assign(new Error("Document storage identity is invalid"), {
-      status: 500,
-    });
+    throw serverError("Document storage identity is invalid");
   }
 
   let resource;
@@ -261,9 +240,7 @@ export async function createDocumentAccessUrl({ documentId, auth }) {
       type: "authenticated",
     });
   } catch {
-    throw Object.assign(new Error("Document asset is unavailable"), {
-      status: 404,
-    });
+    throw notFound("Document asset is unavailable");
   }
 
   if (
@@ -272,10 +249,7 @@ export async function createDocumentAccessUrl({ documentId, auth }) {
     resource.resource_type !== "raw" ||
     resource.type !== "authenticated"
   ) {
-    throw Object.assign(
-      new Error("Document asset security verification failed"),
-      { status: 500 },
-    );
+    throw serverError("Document asset security verification failed");
   }
 
   const now = Math.floor(Date.now() / 1000);

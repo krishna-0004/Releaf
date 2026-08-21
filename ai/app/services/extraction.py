@@ -22,6 +22,15 @@ logger = logging.getLogger(__name__)
 class ExtractionError(Exception):
     """Safe extraction-service exception."""
 
+    def __init__(
+        self,
+        message: str,
+        status_code: int = 502,
+        code: str = "DOCUMENT_EXTRACTION_FAILED",
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
 
 SCHEMA_MAP: dict[str, Type[BaseModel]] = {
     "cto": CTOExtraction,
@@ -39,7 +48,9 @@ present in the supplied document pages.
 The supplied images may contain MULTIPLE PAGES of the SAME
 document.
 
-Treat ALL supplied pages as one single document.
+You are processing one batch of pages from a larger document. Extract ONLY information visible in the supplied pages. Do not assume information exists on pages that are not supplied
+in this batch.
+Use null when a requested value is not visible in this batch. Do not invent or infer values.
 
 You MUST inspect EVERY supplied page before producing the
 final JSON.
@@ -491,12 +502,20 @@ class ExtractionService:
             DocumentService.validate_document_type(document_type)
             DocumentService.validate_url(document_url)
         except ValueError as exc:
-            raise ExtractionError(str(exc)) from exc
+            raise ExtractionError(
+                str(exc),
+                status_code=400,
+                code="INVALID_DOCUMENT_REQUEST",
+            ) from exc
 
         schema = SCHEMA_MAP.get(document_type)
 
         if schema is None:
-            raise ExtractionError("No extraction schema configured.")
+            raise ExtractionError(
+                "No extraction schema configured.",
+                status_code=400,
+                code="NO_EXTRACTION_SCHEMA",
+            )
 
         try:
             images, page_count = await self.pdf_service.prepare_document(

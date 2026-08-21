@@ -259,6 +259,8 @@ async def validation_exception_handler(
     )
 
 
+# Replace the extraction exception handler in app/main.py
+
 @app.exception_handler(ExtractionError)
 async def extraction_exception_handler(
     request: Request,
@@ -266,14 +268,28 @@ async def extraction_exception_handler(
 ):
     logger.warning(
         "Document extraction failed request_id=%s reason=%s",
-        getattr(request.state, "request_id", "unknown"),
+        getattr(
+            request.state,
+            "request_id",
+            "unknown",
+        ),
         str(exc),
+    )
+
+    status_code = getattr(
+        exc,
+        "status_code",
+        502,
     )
 
     return _error_response(
         request,
-        502,
-        "DOCUMENT_EXTRACTION_FAILED",
+        status_code,
+        getattr(
+            exc,
+            "code",
+            "DOCUMENT_EXTRACTION_FAILED",
+        ),
         str(exc),
     )
 
