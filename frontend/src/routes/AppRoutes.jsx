@@ -7,13 +7,18 @@ import {
 } from "react-router-dom";
 
 import Login from "../pages/auth/Login.jsx";
+
 import AuthCallback from "../pages/auth/AuthCallback.jsx";
 
 import RegisterIndustry from "../pages/auth/RegisterIndustry.jsx";
+
 import RegisterRecycler from "../pages/auth/RegisterRecycler.jsx";
+
 import RegisterBuyer from "../pages/auth/RegisterBuyer.jsx";
 
 import RegistrationEntry from "../pages/registration/RegistrationEntry.jsx";
+
+import RegistrationStatus from "../pages/auth/RegistrationStatus.jsx";
 
 import ProtectedRoute from "./ProtectedRoute.jsx";
 
@@ -28,13 +33,19 @@ function RegistrationDetailsRoute() {
 
   switch (role) {
     case "industry":
-      return <RegisterIndustry />;
+      return (
+        <RegisterIndustry />
+      );
 
     case "recycler":
-      return <RegisterRecycler />;
+      return (
+        <RegisterRecycler />
+      );
 
     case "buyer":
-      return <RegisterBuyer />;
+      return (
+        <RegisterBuyer />
+      );
 
     default:
       return (
@@ -44,42 +55,6 @@ function RegistrationDetailsRoute() {
         />
       );
   }
-}
-
-function RegistrationStatusPlaceholder() {
-  return (
-    <main className="min-h-screen bg-slate-50 px-4">
-      <div className="flex min-h-screen items-center justify-center">
-        <section className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              className="h-6 w-6"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="m5 12 4 4L19 6"
-              />
-            </svg>
-          </div>
-
-          <h1 className="mt-5 text-2xl font-bold text-slate-900">
-            Registration submitted
-          </h1>
-
-          <p className="mt-3 text-sm leading-6 text-slate-600">
-            Your registration has been submitted
-            successfully and is awaiting review.
-          </p>
-        </section>
-      </div>
-    </main>
-  );
 }
 
 function DashboardPlaceholder() {
@@ -96,8 +71,8 @@ function DashboardPlaceholder() {
           </h1>
 
           <p className="mt-3 text-sm leading-6 text-slate-600">
-            Your role-specific dashboard will
-            be available here.
+            Your role-specific dashboard
+            will be available here.
           </p>
         </section>
       </div>
@@ -108,9 +83,8 @@ function DashboardPlaceholder() {
 export default function AppRoutes() {
   return (
     <Routes>
-
       {/* =====================================================
-          PUBLIC AUTH ROUTES
+          PUBLIC AUTH
           ===================================================== */}
 
       <Route
@@ -120,16 +94,23 @@ export default function AppRoutes() {
 
       <Route
         path="/auth/callback"
-        element={<AuthCallback />}
+        element={
+          <AuthCallback />
+        }
       />
 
       {/* =====================================================
-          PUBLIC REGISTRATION ROUTES
+          REGISTRATION FLOW
+          
+          These routes use the HttpOnly
+          registration authentication cookie.
           ===================================================== */}
 
       <Route
         path="/register"
-        element={<RegistrationEntry />}
+        element={
+          <RegistrationEntry />
+        }
       />
 
       <Route
@@ -139,8 +120,15 @@ export default function AppRoutes() {
         }
       />
 
+      <Route
+        path="/registration/status"
+        element={
+          <RegistrationStatus />
+        }
+      />
+
       {/* =====================================================
-          PROTECTED APPLICATION ROUTES
+          NORMAL APPLICATION
           ===================================================== */}
 
       <Route
@@ -148,13 +136,6 @@ export default function AppRoutes() {
           <ProtectedRoute />
         }
       >
-        <Route
-          path="/registration/status"
-          element={
-            <RegistrationStatusPlaceholder />
-          }
-        />
-
         <Route
           path="/"
           element={
@@ -176,7 +157,6 @@ export default function AppRoutes() {
           />
         }
       />
-
     </Routes>
   );
 }

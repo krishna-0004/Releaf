@@ -47,10 +47,13 @@ export default function ProtectedRoute({
     user,
   } = useAuth();
 
-  const location = useLocation();
+  const location =
+    useLocation();
 
   if (loading) {
-    return <ProtectedRouteLoader />;
+    return (
+      <ProtectedRouteLoader />
+    );
   }
 
   if (
@@ -69,10 +72,8 @@ export default function ProtectedRoute({
   }
 
   /*
-   * Defense in depth:
-   *
-   * Protected routes should only be accessible
-   * to active users.
+   * Normal application routes require
+   * an active account.
    */
   if (
     user.status !==
@@ -86,10 +87,11 @@ export default function ProtectedRoute({
     );
   }
 
-  /*
-   * Validate role before using it for routing.
-   */
-  if (!isValidRole(user.role)) {
+  if (
+    !isValidRole(
+      user.role,
+    )
+  ) {
     return (
       <Navigate
         to="/login?error=invalid_account_status"
@@ -98,13 +100,14 @@ export default function ProtectedRoute({
     );
   }
 
-  /*
-   * Optional role restriction.
-   */
   if (
-    Array.isArray(allowedRoles) &&
+    Array.isArray(
+      allowedRoles,
+    ) &&
     allowedRoles.length > 0 &&
-    !allowedRoles.includes(user.role)
+    !allowedRoles.includes(
+      user.role,
+    )
   ) {
     return (
       <Navigate

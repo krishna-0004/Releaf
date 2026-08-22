@@ -5,6 +5,9 @@ import {
   normalizeApiError,
 } from "./api.js";
 
+/*
+ * Submit registration.
+ */
 export async function submitRegistration(
   payload,
 ) {
@@ -15,7 +18,10 @@ export async function submitRegistration(
         payload,
       );
 
-    return response.data?.data;
+    return (
+      response.data?.data ??
+      null
+    );
   } catch (error) {
     throw normalizeApiError(
       error,
@@ -24,6 +30,36 @@ export async function submitRegistration(
   }
 }
 
+/*
+ * Get registration status.
+ *
+ * Authentication is handled by the
+ * HttpOnly registration cookie.
+ */
+export async function getRegistrationStatus() {
+  try {
+    const response =
+      await api.get(
+        "/registration/status",
+      );
+
+    return (
+      response.data
+        ?.data
+        ?.registration ??
+      null
+    );
+  } catch (error) {
+    throw normalizeApiError(
+      error,
+      "Unable to load your registration status.",
+    );
+  }
+}
+
+/*
+ * Re-submit registration.
+ */
 export async function resubmitRegistration(
   payload,
 ) {
@@ -34,7 +70,10 @@ export async function resubmitRegistration(
         payload,
       );
 
-    return response.data?.data;
+    return (
+      response.data?.data ??
+      null
+    );
   } catch (error) {
     throw normalizeApiError(
       error,
