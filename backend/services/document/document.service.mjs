@@ -134,7 +134,6 @@ export async function createDocumentUploadSignature({
 
   const signatureParams = {
     folder,
-    resource_type: DOCUMENT_UPLOAD_CONFIG.allowedResourceType,
     type: DOCUMENT_UPLOAD_CONFIG.allowedDeliveryType,
     allowed_formats: DOCUMENT_UPLOAD_CONFIG.allowedFormats.join(","),
     timestamp,

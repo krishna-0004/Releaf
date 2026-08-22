@@ -1,3 +1,5 @@
+// src/components/auth/FormField.jsx
+
 export default function FormField({
   label,
   name,
@@ -9,6 +11,10 @@ export default function FormField({
   disabled = false,
   error,
   autoComplete,
+  inputMode,
+  maxLength,
+  min,
+  step,
 }) {
   const inputId = `field-${name}`;
 
@@ -40,18 +46,24 @@ export default function FormField({
         required={required}
         disabled={disabled}
         autoComplete={autoComplete}
+        inputMode={inputMode}
+        maxLength={maxLength}
+        min={min}
+        step={step}
         aria-invalid={Boolean(error)}
         aria-describedby={
-          error ? `${inputId}-error` : undefined
+          error
+            ? `${inputId}-error`
+            : undefined
         }
         className={[
           "min-h-11 w-full rounded-xl border bg-white px-3.5 py-2.5",
           "text-sm text-slate-900 outline-none transition",
           "placeholder:text-slate-400",
-          "focus:ring-2 focus:ring-emerald-600 focus:ring-offset-1",
+          "focus:border-emerald-500 focus:ring-2 focus:ring-emerald-600/20",
           "disabled:cursor-not-allowed disabled:bg-slate-100",
           error
-            ? "border-red-300 focus:ring-red-500"
+            ? "border-red-300"
             : "border-slate-300",
         ].join(" ")}
       />

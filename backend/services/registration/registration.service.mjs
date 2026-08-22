@@ -133,7 +133,12 @@ async function verifyRegistrationUpload({
     });
   }
 
-  if (resource.format?.toLowerCase() !== "pdf") {
+  const resourceFormat =
+    typeof resource.format === "string"
+      ? resource.format.trim().toLowerCase()
+      : null;
+
+  if (resourceFormat && resourceFormat !== "pdf") {
     throw Object.assign(new Error("Only PDF documents are allowed"), {
       status: 400,
     });

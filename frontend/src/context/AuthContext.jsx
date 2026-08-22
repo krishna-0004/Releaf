@@ -16,36 +16,74 @@ import {
   refreshAccessToken,
 } from "../services/auth.service.js";
 
+import {
+  setAccessToken,
+  clearAccessToken,
+} from "../services/api.js";
+
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [accessToken, setAccessTokenState] = useState(null);
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [accessToken, setAccessTokenState] =
+    useState(null);
+
+  const [user, setUser] =
+    useState(null);
+
+  const [loading, setLoading] =
+    useState(true);
 
   const location = useLocation();
 
+  /*
+   * ----------------------------------------------------------
+   * Restore an existing ReLeaf session.
+   * ----------------------------------------------------------
+   */
+  const refreshSession = useCallback(
+    async () => {
+      const session =
+        await refreshAccessToken();
+
+      setAccessTokenState(
+        session.accessToken,
+      );
+
+      setUser(session.user);
+
+      return session;
+    },
+    [],
+  );
+
+  /*
+   * ----------------------------------------------------------
+   * INITIAL AUTH RESTORE
+   * ----------------------------------------------------------
+   *
+   * IMPORTANT:
+   *
+   * /auth/callback is deliberately excluded.
+   *
+   * AuthCallback itself will call refreshSession()
+   * after Google redirects back to the frontend.
+   */
   useEffect(() => {
     let mounted = true;
 
     async function initializeAuth() {
-      /*
-       * Login and registration pages do not need
-       * an application authentication refresh.
-       */
       const publicPath =
         location.pathname === "/login" ||
         location.pathname === "/register" ||
-        location.pathname === "/register/details";
+        location.pathname ===
+          "/register/details" ||
+        location.pathname ===
+          "/auth/callback"
+        location.pathname === "/registration/status";
+        
 
-      /*
-       * The OAuth callback DOES need a refresh because
-       * the backend has just created the refresh cookie.
-       */
       if (publicPath) {
         if (mounted) {
-          setAccessTokenState(null);
-          setUser(null);
           setLoading(false);
         }
 
@@ -53,13 +91,17 @@ export function AuthProvider({ children }) {
       }
 
       try {
-        const session = await refreshAccessToken();
+        const session =
+          await refreshAccessToken();
 
         if (!mounted) {
           return;
         }
 
-        setAccessTokenState(session.accessToken);
+        setAccessTokenState(
+          session.accessToken,
+        );
+
         setUser(session.user);
       } catch (error) {
         if (!mounted) {
@@ -68,6 +110,7 @@ export function AuthProvider({ children }) {
 
         setAccessTokenState(null);
         setUser(null);
+        clearAccessToken();
 
         if (import.meta.env.DEV) {
           console.error(
@@ -89,18 +132,28 @@ export function AuthProvider({ children }) {
     };
   }, [location.pathname]);
 
-  const logout = useCallback(async () => {
-    try {
-      await logoutRequest();
-    } finally {
-      setAccessTokenState(null);
-      setUser(null);
-    }
-  }, []);
-
-  const isAuthenticated = Boolean(
-    accessToken && user,
+  /*
+   * ----------------------------------------------------------
+   * LOGOUT
+   * ----------------------------------------------------------
+   */
+  const logout = useCallback(
+    async () => {
+      try {
+        await logoutRequest();
+      } finally {
+        setAccessTokenState(null);
+        setUser(null);
+        clearAccessToken();
+      }
+    },
+    [],
   );
+
+  const isAuthenticated =
+    Boolean(
+      accessToken && user,
+    );
 
   const value = useMemo(
     () => ({
@@ -108,6 +161,14 @@ export function AuthProvider({ children }) {
       user,
       loading,
       isAuthenticated,
+
+      /*
+       * IMPORTANT:
+       *
+       * AuthCallback needs this.
+       */
+      refreshSession,
+
       logout,
     }),
     [
@@ -115,19 +176,23 @@ export function AuthProvider({ children }) {
       user,
       loading,
       isAuthenticated,
+      refreshSession,
       logout,
     ],
   );
 
   return (
-    <AuthContext.Provider value={value}>
+    <AuthContext.Provider
+      value={value}
+    >
       {children}
     </AuthContext.Provider>
   );
 }
 
 export function useAuth() {
-  const context = useContext(AuthContext);
+  const context =
+    useContext(AuthContext);
 
   if (!context) {
     throw new Error(

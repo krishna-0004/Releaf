@@ -77,6 +77,7 @@ const addressSchema = new Schema(
       },
       coordinates: {
         type: [Number],
+        default: undefined,
 
         validate: {
           validator(value) {
