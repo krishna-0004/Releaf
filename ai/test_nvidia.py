@@ -1,26 +1,23 @@
+# ai/run.py
+
 import os
-from dotenv import load_dotenv
-from openai import OpenAI
+import uvicorn
 
-load_dotenv()
+def main() -> None:
+    host = os.getenv("AI_HOST", "0.0.0.0").strip() or "0.0.0.0"
 
-client = OpenAI(
-    base_url=os.getenv("NVIDIA_BASE_URL"),
-    api_key=os.getenv("NVIDIA_API_KEY"),
-    timeout=float(os.getenv("NVIDIA_TIMEOUT_SECONDS", 120)),
-)
+    try:
+        port = int(os.getenv("AI_PORT", "8000"))
+    except ValueError:
+        port = 8000
 
-response = client.chat.completions.create(
-    model=os.getenv("NVIDIA_MODEL"),
-    messages=[
-        {
-            "role": "user",
-            "content": "Explain what RAG is in one paragraph."
-        }
-    ],
-    temperature=float(os.getenv("NVIDIA_TEMPERATURE", 0.0)),
-    top_p=float(os.getenv("NVIDIA_TOP_P", 1.0)),
-    max_tokens=int(os.getenv("NVIDIA_MAX_TOKENS", 2048)),
-)
+    port = max(1, min(port, 65535))
 
-print(response.choices[0].message.content)
+    uvicorn.run(
+        "app.main:app",
+        host=host,
+        port=port,
+    )
+
+if __name__ == "__main__":
+    main()

@@ -6,7 +6,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class CommonExtractionFields(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
     document_number: str | None = Field(default=None, max_length=200)
     issue_date: date | None = None
     valid_from: date | None = None

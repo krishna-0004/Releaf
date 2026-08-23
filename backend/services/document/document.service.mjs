@@ -1,11 +1,9 @@
 // services/document/document.service.mjs
 
 import { cloudinary } from "../../configs/cloudinary.mjs";
-
 import User from "../../models/users.model.mjs";
 import Document from "../../models/document.model.mjs";
 import RegistrationUploadSession from "../../models/registrationUploadSession.model.mjs";
-
 import {
   DOCUMENT_UPLOAD_CONFIG,
   generateUploadToken,
@@ -109,15 +107,10 @@ export async function createDocumentUploadSignature({
   }
 
   const documentType = getRequiredDocumentType(role);
-
   const uploadToken = generateUploadToken();
-
   const tokenHash = hashUploadToken(uploadToken);
-
   const folder = generateUploadFolder(uploadToken);
-
   const timestamp = Math.floor(Date.now() / 1000);
-
   const expiresAt = new Date(
     Date.now() + DOCUMENT_UPLOAD_CONFIG.signatureValidityMs,
   );
@@ -146,31 +139,19 @@ export async function createDocumentUploadSignature({
 
   return {
     provider: "cloudinary",
-
     cloudName: process.env.CLOUDINARY_CLOUD_NAME,
-
     apiKey: process.env.CLOUDINARY_API_KEY,
-
     signature,
     timestamp,
     folder,
-
     resourceType: DOCUMENT_UPLOAD_CONFIG.allowedResourceType,
-
     deliveryType: DOCUMENT_UPLOAD_CONFIG.allowedDeliveryType,
-
     allowedFormats: DOCUMENT_UPLOAD_CONFIG.allowedFormats,
-
     allowedMimeTypes: DOCUMENT_UPLOAD_CONFIG.allowedMimeTypes,
-
     maxSizeBytes: DOCUMENT_UPLOAD_CONFIG.maxSizeBytes,
-
     uploadToken,
-
     documentType,
-
     expiresAt: expiresAt.toISOString(),
-
     expiresIn: DOCUMENT_UPLOAD_CONFIG.signatureValiditySeconds,
   };
 }
@@ -203,9 +184,7 @@ export async function createDocumentAccessUrl({ documentId, auth }) {
   }
 
   const ownerId = document.ownerId?.toString();
-
   const isOwner = ownerId === String(auth.userId);
-
   const isAdmin = auth.role === "admin";
 
   if (!isOwner && !isAdmin) {
@@ -252,7 +231,6 @@ export async function createDocumentAccessUrl({ documentId, auth }) {
   }
 
   const now = Math.floor(Date.now() / 1000);
-
   const expiresAt = now + DOCUMENT_ACCESS_TTL_SECONDS;
 
   const url = cloudinary.utils.private_download_url(
@@ -268,9 +246,7 @@ export async function createDocumentAccessUrl({ documentId, auth }) {
 
   return {
     url,
-
     expiresAt: new Date(expiresAt * 1000).toISOString(),
-
     expiresIn: DOCUMENT_ACCESS_TTL_SECONDS,
   };
 }

@@ -22,15 +22,11 @@ export default function FormField({
     <div className="space-y-2">
       <label
         htmlFor={inputId}
-        className="block text-sm font-semibold text-slate-800"
+        className="block text-sm font-semibold text-slate-900"
       >
         {label}
-
         {required && (
-          <span
-            aria-hidden="true"
-            className="ml-1 text-red-600"
-          >
+          <span aria-hidden="true" className="ml-1 text-red-500">
             *
           </span>
         )}
@@ -51,19 +47,16 @@ export default function FormField({
         min={min}
         step={step}
         aria-invalid={Boolean(error)}
-        aria-describedby={
-          error
-            ? `${inputId}-error`
-            : undefined
-        }
+        aria-describedby={error ? `${inputId}-error` : undefined}
         className={[
           "min-h-11 w-full rounded-xl border bg-white px-3.5 py-2.5",
-          "text-sm text-slate-900 outline-none transition",
+          "text-sm text-slate-900 shadow-sm outline-none transition-all duration-200",
           "placeholder:text-slate-400",
-          "focus:border-emerald-500 focus:ring-2 focus:ring-emerald-600/20",
-          "disabled:cursor-not-allowed disabled:bg-slate-100",
+          "hover:border-slate-400",
+          "focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10",
+          "disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500",
           error
-            ? "border-red-300"
+            ? "border-red-300 bg-red-50/20 focus:border-red-500 focus:ring-red-500/10"
             : "border-slate-300",
         ].join(" ")}
       />
@@ -72,8 +65,12 @@ export default function FormField({
         <p
           id={`${inputId}-error`}
           role="alert"
-          className="text-sm text-red-700"
+          className="flex items-center gap-1.5 text-xs font-medium text-red-600"
         >
+          <span
+            aria-hidden="true"
+            className="h-1.5 w-1.5 shrink-0 rounded-full bg-red-500"
+          />
           {error}
         </p>
       )}

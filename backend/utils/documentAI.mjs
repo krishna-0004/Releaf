@@ -17,11 +17,8 @@ export const DOCUMENT_AI_CONFIG = Object.freeze({
     /\/+$/,
     "",
   ),
-
   serviceApiKey: process.env.AI_SERVICE_API_KEY || "",
-
   authHeader: process.env.AI_SERVICE_AUTH_HEADER || "X-AI-Service-Key",
-
   timeoutMs: parseTimeout(process.env.AI_SERVICE_TIMEOUT_MS, 180_000),
 });
 

@@ -10,18 +10,14 @@ from dotenv import load_dotenv
 AI_ROOT = Path(__file__).resolve().parents[2]
 ENV_FILE = AI_ROOT / ".env"
 
-
 def _get_environment() -> str:
     return os.getenv("AI_ENVIRONMENT", "development").strip().lower()
 
-
 current_environment = _get_environment()
-
 load_dotenv(
     dotenv_path=ENV_FILE,
     override=current_environment != "production",
 )
-
 
 def _get_bool(
     value: str | None,
@@ -29,14 +25,12 @@ def _get_bool(
 ) -> bool:
     if value is None:
         return default
-
     return value.strip().lower() in {
         "1",
         "true",
         "yes",
         "on",
     }
-
 
 def _get_int(
     value: str | None,
@@ -47,7 +41,6 @@ def _get_int(
     except (TypeError, ValueError):
         return default
 
-
 def _get_float(
     value: str | None,
     default: float,
@@ -57,23 +50,19 @@ def _get_float(
     except (TypeError, ValueError):
         return default
 
-
 def _get_csv(
     value: str | None,
 ) -> tuple[str, ...]:
     if not value:
         return ()
-
     return tuple(
         item.strip()
         for item in value.split(",")
         if item.strip()
     )
 
-
 def _normalize_host(value: str) -> str:
     return value.strip().lower().rstrip(".")
-
 
 @dataclass(frozen=True, slots=True)
 class Settings:
@@ -83,17 +72,13 @@ class Settings:
     host: str
     port: int
     log_level: str
-
     cors_enabled: bool
     cors_origins: tuple[str, ...]
-
     request_id_header: str
     max_request_body_bytes: int
     max_concurrent_extractions: int
-
     service_auth_header: str
     service_api_key: str
-
     nvidia_api_key: str
     nvidia_base_url: str
     nvidia_model: str
@@ -104,7 +89,6 @@ class Settings:
     nvidia_max_retries: int
     nvidia_retry_delay_seconds: float
     nvidia_guided_json_enabled: bool
-
     pdf_max_pages: int
     pdf_max_download_bytes: int
     pdf_download_timeout_seconds: float
@@ -112,16 +96,12 @@ class Settings:
     pdf_image_quality: int
     pdf_pages_per_ai_request: int
     pdf_max_ai_requests: int
-
     allowed_document_hosts: tuple[str, ...]
-
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     environment = os.getenv("AI_ENVIRONMENT", "development").strip().lower()
-
     cors_origins = _get_csv(os.getenv("AI_CORS_ORIGINS", ""))
-
     allowed_hosts = tuple(
         _normalize_host(host)
         for host in _get_csv(
@@ -131,7 +111,6 @@ def get_settings() -> Settings:
             )
         )
     )
-
     render_dpi = max(
         72,
         min(
@@ -142,7 +121,6 @@ def get_settings() -> Settings:
             120,
         ),
     )
-
     image_quality = max(
         50,
         min(
@@ -153,7 +131,6 @@ def get_settings() -> Settings:
             85,
         ),
     )
-
     return Settings(
         service_name=(
             os.getenv(

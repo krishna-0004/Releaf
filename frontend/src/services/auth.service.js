@@ -7,12 +7,6 @@ import {
   normalizeApiError,
 } from "./api.js";
 
-/*
- * ============================================================
- * Google OAuth
- * ============================================================
- */
-
 export function startGoogleLogin() {
   const baseURL = api.defaults.baseURL?.replace(/\/+$/, "");
 
@@ -23,25 +17,80 @@ export function startGoogleLogin() {
   window.location.assign(`${baseURL}/auth/google`);
 }
 
-/*
- * ============================================================
- * Refresh single-flight
- * ============================================================
- *
- * Multiple parts of the frontend can try to restore the session
- * at the same time.
- *
- * Only ONE /auth/refresh request is allowed to run at a time.
- *
- * This is especially important with:
- *
- * - React StrictMode
- * - AuthProvider initialization
- * - multiple tabs/components
- *
- * The backend also protects refresh rotation, but the frontend
- * should avoid unnecessary duplicate requests in the first place.
- */
+export async function loginWithEmail({
+  email,
+  password,
+}) {
+  if (
+    typeof email !== "string" ||
+    !email.trim()
+  ) {
+    throw new Error("Email is required.");
+  }
+
+  if (
+    typeof password !== "string" ||
+    !password
+  ) {
+    throw new Error("Password is required.");
+  }
+
+  try {
+    const response = await api.post(
+      "/auth/login",
+      {
+        email: email.trim().toLowerCase(),
+        password,
+      },
+      {
+        timeout: 10000,
+      },
+    );
+
+    const data = response.data?.data;
+
+    const nextToken = data?.accessToken;
+    const nextUser = data?.user;
+
+    if (
+      typeof nextToken !== "string" ||
+      !nextToken.trim()
+    ) {
+      throw new Error(
+        "Authentication response did not contain an access token.",
+      );
+    }
+
+    if (
+      !nextUser ||
+      typeof nextUser !== "object"
+    ) {
+      throw new Error(
+        "Authentication response did not contain a user.",
+      );
+    }
+
+    setAccessToken(nextToken);
+
+    return {
+      accessToken: nextToken,
+      user: nextUser,
+    };
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      !error.response &&
+      !error.isAxiosError
+    ) {
+      throw error;
+    }
+
+    throw normalizeApiError(
+      error,
+      "Unable to sign in with email and password.",
+    );
+  }
+}
 
 let refreshPromise = null;
 
@@ -61,24 +110,65 @@ export async function refreshAccessToken() {
 
 async function performRefresh() {
   try {
-    const response = await api.post("/auth/refresh");
+    const response = await api.post(
+      "/auth/refresh",
+      {},
+      {
+        timeout: 10000,
+      },
+    );
 
     const data = response.data;
 
-    const nextToken = data?.data?.accessToken;
-    const nextUser = data?.data?.user;
+    const nextToken =
+      data?.data?.accessToken;
+
+    const nextUser =
+      data?.data?.user;
 
     if (
       typeof nextToken !== "string" ||
-      !nextToken.trim() ||
-      !nextUser ||
-      typeof nextUser.id !== "string" ||
-      typeof nextUser.role !== "string" ||
-      typeof nextUser.status !== "string"
+      !nextToken.trim()
     ) {
-      clearAccessToken();
+      throw new Error(
+        "Authentication response did not contain an access token.",
+      );
+    }
 
-      throw new Error("Invalid authentication response.");
+    if (
+      !nextUser ||
+      typeof nextUser !== "object"
+    ) {
+      throw new Error(
+        "Authentication response did not contain a user.",
+      );
+    }
+
+    if (
+      typeof nextUser.id !== "string" ||
+      !nextUser.id
+    ) {
+      throw new Error(
+        "Authentication response contains an invalid user ID.",
+      );
+    }
+
+    if (
+      typeof nextUser.role !== "string" ||
+      !nextUser.role
+    ) {
+      throw new Error(
+        "Authentication response contains an invalid user role.",
+      );
+    }
+
+    if (
+      typeof nextUser.status !== "string" ||
+      !nextUser.status
+    ) {
+      throw new Error(
+        "Authentication response contains an invalid account status.",
+      );
     }
 
     setAccessToken(nextToken);
@@ -90,9 +180,6 @@ async function performRefresh() {
   } catch (error) {
     clearAccessToken();
 
-    /*
-     * Preserve normal API errors.
-     */
     if (
       error instanceof Error &&
       !error.response &&
@@ -108,24 +195,16 @@ async function performRefresh() {
   }
 }
 
-/*
- * ============================================================
- * Logout
- * ============================================================
- */
-
 export async function logout() {
   try {
-    const response = await api.post("/auth/logout");
+    const response = await api.post(
+      "/auth/logout",
+    );
 
     clearAccessToken();
 
     return response.data;
   } catch (error) {
-    /*
-     * The browser must be considered logged out locally even
-     * if the backend request fails.
-     */
     clearAccessToken();
 
     throw normalizeApiError(

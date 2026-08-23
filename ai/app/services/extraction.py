@@ -18,10 +18,7 @@ from app.utils.json import JSONExtractionError, parse_model_json
 
 logger = logging.getLogger(__name__)
 
-
 class ExtractionError(Exception):
-    """Safe extraction-service exception."""
-
     def __init__(
         self,
         message: str,
@@ -321,7 +318,6 @@ IMPORTANT:
 """,
 }
 
-
 def _normalize_date_value(value: Any) -> Any:
     if not isinstance(value, str):
         return value
@@ -352,7 +348,6 @@ def _normalize_date_value(value: Any) -> Any:
 
     return value
 
-
 def _normalize_dates(value: Any) -> Any:
     if isinstance(value, dict):
         return {key: _normalize_dates(item) for key, item in value.items()}
@@ -364,7 +359,6 @@ def _normalize_dates(value: Any) -> Any:
         return _normalize_date_value(value)
 
     return value
-
 
 def _normalize_numeric_value(value: Any) -> Any:
     if value is None:
@@ -409,7 +403,6 @@ def _normalize_numeric_value(value: Any) -> Any:
 
     return number
 
-
 def _normalize_cto_numeric_fields(value: Any) -> Any:
     if not isinstance(value, dict):
         return value
@@ -441,19 +434,10 @@ def _normalize_cto_numeric_fields(value: Any) -> Any:
 
     return normalized
 
-
 def _is_missing(value: Any) -> bool:
     return value is None or value == "" or value == [] or value == {}
 
-
 def _deduplicate_list(values: list[Any]) -> list[Any]:
-    """
-    Preserve original order while removing exact duplicates.
-
-    Dict/list values are compared through deterministic JSON-like
-    representations without changing their structure.
-    """
-
     import json
 
     result: list[Any] = []
@@ -477,7 +461,6 @@ def _deduplicate_list(values: list[Any]) -> list[Any]:
         result.append(value)
 
     return result
-
 
 class ExtractionService:
     def __init__(
@@ -657,19 +640,6 @@ class ExtractionService:
         cls,
         results: list[dict[str, Any]],
     ) -> dict[str, Any]:
-        """
-        Merge extraction results from multiple AI batches.
-
-        Rules:
-
-        1. Preserve the first meaningful scalar value.
-        2. Later non-null values fill missing values.
-        3. Dictionaries are recursively merged.
-        4. Lists are concatenated.
-        5. Exact duplicate list entries are removed.
-        6. Ordering is preserved.
-        """
-
         if not results:
             return {}
 
@@ -711,10 +681,6 @@ class ExtractionService:
         return merged
 
     async def close(self) -> None:
-        """
-        Close the provider only if this service owns it.
-        """
-
         if not self._owns_provider:
             return
 

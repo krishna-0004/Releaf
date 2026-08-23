@@ -4,13 +4,13 @@ import json
 import re
 from typing import Any
 
-
 class JSONExtractionError(Exception):
-    """Raised when AI output cannot be parsed as a JSON object."""
+    pass
 
-
-_CODE_FENCE_PATTERN = re.compile(r"```(?:json)?\s*", flags=re.IGNORECASE)
-
+_CODE_FENCE_PATTERN = re.compile(
+    r"```(?:json)?\s*",
+    flags=re.IGNORECASE,
+)
 
 def _try_parse_object(value: str) -> dict[str, Any] | None:
     try:
@@ -23,12 +23,10 @@ def _try_parse_object(value: str) -> dict[str, Any] | None:
 
     return None
 
-
 def _remove_code_fences(value: str) -> str:
     cleaned = _CODE_FENCE_PATTERN.sub("", value)
     cleaned = cleaned.replace("```", "")
     return cleaned.strip()
-
 
 def _find_balanced_json_object(
     text: str,
@@ -72,7 +70,7 @@ def _find_balanced_json_object(
                 return None
 
             if depth == 0:
-                candidate = text[start : index + 1]
+                candidate = text[start:index + 1]
                 parsed = _try_parse_object(candidate)
 
                 if parsed is not None:
@@ -82,24 +80,9 @@ def _find_balanced_json_object(
 
     return None
 
-
 def parse_model_json(
     value: str,
 ) -> dict[str, Any]:
-    """
-    Parse JSON returned by the vision model.
-
-    Accepted forms:
-
-    1. Direct JSON object.
-    2. Markdown JSON code fence.
-    3. JSON object surrounded by harmless text.
-
-    The function intentionally does not attempt to repair
-    malformed JSON. Repairing AI output can silently change
-    extracted document data.
-    """
-
     if not isinstance(value, str):
         raise JSONExtractionError(
             "Model returned non-string output."

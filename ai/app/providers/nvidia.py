@@ -11,27 +11,16 @@ from openai import (
     APITimeoutError,
     RateLimitError,
 )
-
 from app.core.config import Settings
 
 logger = logging.getLogger(__name__)
 
-
 class NVIDIAProviderError(Exception):
     """Safe provider-level exception."""
-
 
 class NVIDIAProvider:
     """
     NVIDIA/OpenAI-compatible vision provider.
-
-    Responsibilities:
-
-    - Maintain one reusable async client.
-    - Convert rendered document pages into data URLs.
-    - Send structured vision extraction requests.
-    - Retry only transient provider/network failures.
-    - Never expose provider secrets in logs.
     """
 
     def __init__(
@@ -42,7 +31,6 @@ class NVIDIAProvider:
             raise NVIDIAProviderError(
                 "NVIDIA API key is not configured."
             )
-
         self.settings = settings
         self.client = AsyncOpenAI(
             base_url=settings.nvidia_base_url,
@@ -63,23 +51,13 @@ class NVIDIAProvider:
             raise NVIDIAProviderError(
                 "Document page is empty."
             )
-
         encoded = base64.b64encode(image_bytes).decode("ascii")
-
         return f"data:{mime_type};base64,{encoded}"
 
     def _retry_delay(
         self,
         attempt: int,
     ) -> float:
-        """
-        Exponential backoff with small jitter.
-
-        attempt=0 -> base delay
-        attempt=1 -> 2x
-        attempt=2 -> 4x
-        """
-
         base = self.settings.nvidia_retry_delay_seconds
         exponential = base * (2 ** attempt)
         capped = min(exponential, 30.0)
@@ -87,24 +65,12 @@ class NVIDIAProvider:
             0.0,
             min(1.0, capped * 0.25),
         )
-
         return capped + jitter
 
     @staticmethod
     def _is_retryable_error(
         exc: Exception,
     ) -> bool:
-        """
-        Retry only failures that are normally transient.
-
-        Do NOT retry:
-
-        - authentication errors
-        - invalid requests
-        - malformed payloads
-        - model/configuration errors
-        """
-
         return isinstance(
             exc,
             (
@@ -126,14 +92,12 @@ class NVIDIAProvider:
             raise NVIDIAProviderError(
                 "NVIDIA provider is closed."
             )
-
         if not images:
             raise NVIDIAProviderError(
                 "No document pages were provided."
             )
 
         content: list[dict[str, Any]] = []
-
         for image_bytes in images:
             content.append(
                 {
@@ -212,7 +176,6 @@ class NVIDIAProvider:
 
             except NVIDIAProviderError:
                 raise
-
             except Exception as exc:
                 last_exception = exc
                 retryable = self._is_retryable_error(exc)

@@ -20,15 +20,11 @@ from app.providers.nvidia import NVIDIAProvider
 from app.services.extraction import ExtractionError
 
 settings = get_settings()
-
 configure_logging(settings.log_level)
-
 logger = logging.getLogger(__name__)
-
 
 def _new_request_id() -> str:
     return str(uuid.uuid4())
-
 
 def _safe_request_id(value: str | None) -> str:
     if not value:
@@ -43,7 +39,6 @@ def _safe_request_id(value: str | None) -> str:
         return _new_request_id()
 
     return value
-
 
 def _error_response(
     request: Request,
@@ -71,14 +66,12 @@ def _error_response(
         },
     )
 
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.settings = settings
     app.state.extraction_semaphore = asyncio.Semaphore(
         settings.max_concurrent_extractions
     )
-
     provider: NVIDIAProvider | None = None
 
     if settings.environment == "production":
@@ -122,7 +115,6 @@ async def lifespan(app: FastAPI):
 
         logger.info("ReLeaf AI service shutdown completed.")
 
-
 app = FastAPI(
     title=settings.service_name,
     version=settings.service_version,
@@ -142,7 +134,6 @@ if settings.cors_enabled and settings.cors_origins:
             settings.service_auth_header,
         ],
     )
-
 
 @app.middleware("http")
 async def request_size_middleware(
@@ -191,7 +182,6 @@ async def request_size_middleware(
 
     return await call_next(request)
 
-
 @app.middleware("http")
 async def request_context_middleware(
     request: Request,
@@ -200,7 +190,6 @@ async def request_context_middleware(
     request_id = _safe_request_id(
         request.headers.get(settings.request_id_header)
     )
-
     request.state.request_id = request_id
 
     try:
@@ -214,9 +203,7 @@ async def request_context_middleware(
 
     response.headers[settings.request_id_header] = request_id
     response.headers.setdefault("Cache-Control", "no-store")
-
     return response
-
 
 @app.middleware("http")
 async def security_headers_middleware(
@@ -245,7 +232,6 @@ async def security_headers_middleware(
 
     return response
 
-
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(
     request: Request,
@@ -257,9 +243,6 @@ async def validation_exception_handler(
         "VALIDATION_ERROR",
         "Request validation failed.",
     )
-
-
-# Replace the extraction exception handler in app/main.py
 
 @app.exception_handler(ExtractionError)
 async def extraction_exception_handler(
@@ -293,7 +276,6 @@ async def extraction_exception_handler(
         str(exc),
     )
 
-
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(
     request: Request,
@@ -310,7 +292,6 @@ async def unhandled_exception_handler(
         "INTERNAL_SERVER_ERROR",
         "An unexpected server error occurred.",
     )
-
 
 app.include_router(health_router)
 app.include_router(api_router)

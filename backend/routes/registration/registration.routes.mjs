@@ -1,4 +1,5 @@
 // routes/registration/registration.routes.mjs
+
 import express from "express";
 import { validate } from "../../middlewares/validate.mjs";
 import { requireRegistrationAuth } from "../../middlewares/registrationAuth.mjs";
@@ -26,11 +27,7 @@ router.get("/session", requireRegistrationAuth, (req, res) => {
   });
 });
 
-router.get(
-  "/status",
-  requireRegistrationAuth,
-  getRegistrationStatus,
-);
+router.get("/status", requireRegistrationAuth, getRegistrationStatus);
 
 router.post(
   "/",

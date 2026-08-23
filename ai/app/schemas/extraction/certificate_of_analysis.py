@@ -6,13 +6,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class CoAParameter(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
     parameter: str = Field(min_length=1, max_length=200)
     value: float | None = None
     text_value: str | None = Field(default=None, max_length=500)
     unit: str | None = Field(default=None, max_length=100)
     specification: str | None = Field(default=None, max_length=300)
-
 
 class CertificateOfAnalysisExtraction(BaseModel):
     model_config = ConfigDict(extra="forbid")

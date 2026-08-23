@@ -45,47 +45,34 @@ export async function getRegistrationStatus(req, res, next) {
 
     return res.status(200).json({
       success: true,
-
       data: {
         registration: {
           id: user._id,
-
           role: user.role,
-
           status: user.status,
-
           profileCompleted: user.profileCompleted,
-
           profileCompletedAt: user.profileCompletedAt,
-
           company: user.company
             ? {
                 name: user.company.name,
                 legalName: user.company.legalName,
               }
             : undefined,
-
           contact: user.contact
             ? {
                 personName: user.contact.personName,
-
                 email: user.contact.email,
               }
             : undefined,
-
           approval: {
             reviewedAt: user.approval?.reviewedAt || null,
-
             rejectionReason:
               user.status === "rejected"
                 ? user.approval?.rejectionReason || null
                 : null,
-
             resubmissionCount: user.approval?.resubmissionCount || 0,
           },
-
           createdAt: user.createdAt,
-
           updatedAt: user.updatedAt,
         },
       },

@@ -3,11 +3,7 @@ import { startGoogleLogin } from "../../services/auth.service.js";
 
 function GoogleIcon() {
   return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      className="h-5 w-5 shrink-0"
-    >
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0">
       <path
         fill="#4285F4"
         d="M21.35 12.23c0-.72-.06-1.42-.18-2.09H12v3.95h5.22a4.46 4.46 0 0 1-1.94 2.93v2.44h3.14c1.84-1.69 2.93-4.18 2.93-7.23Z"
@@ -51,20 +47,29 @@ export default function GoogleLoginButton() {
       onClick={handleClick}
       disabled={loading}
       aria-busy={loading}
-      className="flex min-h-12 w-full items-center justify-center gap-3 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800 shadow-sm transition hover:border-slate-400 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70"
+      className={[
+        "group flex min-h-12 w-full items-center justify-center gap-3 rounded-xl",
+        "border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-800",
+        "shadow-sm transition-all duration-200",
+        "hover:-translate-y-0.5 hover:border-slate-400 hover:bg-slate-50 hover:shadow-md",
+        "focus:outline-none focus-visible:ring-4 focus-visible:ring-emerald-500/15",
+        "disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:translate-y-0",
+      ].join(" ")}
     >
       {loading ? (
         <>
           <span
             aria-hidden="true"
-            className="h-5 w-5 animate-spin rounded-full border-2 border-slate-300 border-t-emerald-600"
+            className="h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-emerald-600"
           />
-          <span>Redirecting to Google...</span>
+          <span className="text-slate-600">Redirecting to Google...</span>
         </>
       ) : (
         <>
           <GoogleIcon />
-          <span>Continue with Google</span>
+          <span className="transition-colors group-hover:text-slate-950">
+            Continue with Google
+          </span>
         </>
       )}
     </button>

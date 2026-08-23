@@ -1,162 +1,357 @@
 // src/routes/AppRoutes.jsx
 
-import {
-  Navigate,
-  Route,
-  Routes,
-} from "react-router-dom";
+import { Navigate, Route, Routes, useSearchParams } from "react-router-dom";
 
 import Login from "../pages/auth/Login.jsx";
-
 import AuthCallback from "../pages/auth/AuthCallback.jsx";
 
 import RegisterIndustry from "../pages/auth/RegisterIndustry.jsx";
-
 import RegisterRecycler from "../pages/auth/RegisterRecycler.jsx";
-
 import RegisterBuyer from "../pages/auth/RegisterBuyer.jsx";
 
 import RegistrationEntry from "../pages/registration/RegistrationEntry.jsx";
-
 import RegistrationStatus from "../pages/auth/RegistrationStatus.jsx";
 
 import ProtectedRoute from "./ProtectedRoute.jsx";
+import AdminRoute from "./AdminRoute.jsx";
+
+import AdminLayout from "../components/admin/AdminLayout.jsx";
+import AdminDashboard from "../pages/admin/AdminDashboard.jsx";
+import AdminRegistrations from "../pages/admin/AdminRegistrations.jsx";
+import AdminRegistrationReview from "../pages/admin/AdminRegistrationReview.jsx";
+
+import DashboardRedirect from "../pages/dashboard/DashboardRedirect.jsx";
+import IndustryDashboard from "../pages/dashboard/IndustryDashboard.jsx";
+import RecyclerDashboard from "../pages/dashboard/RecyclerDashboard.jsx";
+import BuyerDashboard from "../pages/dashboard/BuyerDashboard.jsx";
+
+import WorkspacePlaceholder from "../pages/workspace/WorkspacePlaceholder.jsx";
+
+function WorkspacePlaceholderRoute({ role, title, description }) {
+  return (
+    <WorkspacePlaceholder role={role} title={title} description={description} />
+  );
+}
 
 function RegistrationDetailsRoute() {
-  const searchParams =
-    new URLSearchParams(
-      window.location.search,
-    );
-
-  const role =
-    searchParams.get("role");
+  const [searchParams] = useSearchParams();
+  const role = searchParams.get("role");
 
   switch (role) {
     case "industry":
-      return (
-        <RegisterIndustry />
-      );
+      return <RegisterIndustry />;
 
     case "recycler":
-      return (
-        <RegisterRecycler />
-      );
+      return <RegisterRecycler />;
 
     case "buyer":
-      return (
-        <RegisterBuyer />
-      );
+      return <RegisterBuyer />;
 
     default:
-      return (
-        <Navigate
-          to="/register"
-          replace
-        />
-      );
+      return <Navigate to="/register" replace />;
   }
 }
 
-function DashboardPlaceholder() {
+function PublicRoutes() {
   return (
-    <main className="min-h-screen bg-slate-50 px-4">
-      <div className="flex min-h-screen items-center justify-center">
-        <section className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-          <p className="text-sm font-semibold uppercase tracking-[0.15em] text-emerald-700">
-            ReLeaf
-          </p>
+    <>
+      <Route path="/login" element={<Login />} />
 
-          <h1 className="mt-3 text-2xl font-bold text-slate-900">
-            Dashboard
-          </h1>
+      <Route path="/auth/callback" element={<AuthCallback />} />
 
-          <p className="mt-3 text-sm leading-6 text-slate-600">
-            Your role-specific dashboard
-            will be available here.
-          </p>
-        </section>
-      </div>
-    </main>
+      <Route path="/register" element={<RegistrationEntry />} />
+
+      <Route path="/register/details" element={<RegistrationDetailsRoute />} />
+
+      <Route path="/registration/status" element={<RegistrationStatus />} />
+    </>
+  );
+}
+
+function DashboardRoutes() {
+  return (
+    <Route element={<ProtectedRoute />}>
+      <Route path="/" element={<DashboardRedirect />} />
+
+      <Route path="/dashboard" element={<DashboardRedirect />} />
+    </Route>
+  );
+}
+
+function AdminRoutes() {
+  return (
+    <Route element={<AdminRoute />}>
+      <Route path="/admin" element={<AdminLayout />}>
+        <Route index element={<Navigate to="/admin/dashboard" replace />} />
+
+        <Route path="dashboard" element={<AdminDashboard />} />
+
+        <Route path="registrations" element={<AdminRegistrations />} />
+
+        <Route
+          path="registrations/:userId"
+          element={<AdminRegistrationReview />}
+        />
+
+        <Route
+          path="users"
+          element={
+            <WorkspacePlaceholderRoute
+              role="admin"
+              title="User Directory"
+              description="Search and manage registered ReLeaf users."
+            />
+          }
+        />
+
+        <Route
+          path="restoration-claims"
+          element={
+            <WorkspacePlaceholderRoute
+              role="admin"
+              title="Restoration Claims Review"
+              description="Review restoration claims and evidence."
+            />
+          }
+        />
+
+        <Route
+          path="subsidy-schemes"
+          element={
+            <WorkspacePlaceholderRoute
+              role="admin"
+              title="Subsidy Scheme Registry"
+              description="Maintain subsidy schemes available across ReLeaf."
+            />
+          }
+        />
+
+        <Route
+          path="audit-log"
+          element={
+            <WorkspacePlaceholderRoute
+              role="admin"
+              title="Audit Log"
+              description="Review administrative and system activity."
+            />
+          }
+        />
+      </Route>
+    </Route>
+  );
+}
+
+function IndustryRoutes() {
+  return (
+    <Route element={<ProtectedRoute allowedRoles={["industry"]} />}>
+      <Route path="/industry/dashboard" element={<IndustryDashboard />} />
+
+      <Route
+        path="/industry/facility-data"
+        element={
+          <WorkspacePlaceholderRoute
+            role="industry"
+            title="Facility Data Intake"
+            description="Maintain facility, capacity and operational data."
+          />
+        }
+      />
+
+      <Route
+        path="/industry/marketplace"
+        element={
+          <WorkspacePlaceholderRoute
+            role="industry"
+            title="Marketplace"
+            description="Discover buyers, materials and marketplace opportunities."
+          />
+        }
+      />
+
+      <Route
+        path="/industry/compliance"
+        element={
+          <WorkspacePlaceholderRoute
+            role="industry"
+            title="Compliance Early-Warning"
+            description="Monitor compliance signals and items requiring attention."
+          />
+        }
+      />
+
+      <Route
+        path="/industry/subsidies"
+        element={
+          <WorkspacePlaceholderRoute
+            role="industry"
+            title="Subsidy Discovery"
+            description="Discover relevant subsidy opportunities."
+          />
+        }
+      />
+
+      <Route
+        path="/industry/nitrogen-credits"
+        element={
+          <WorkspacePlaceholderRoute
+            role="industry"
+            title="Nitrogen Credits"
+            description="Review nitrogen-credit opportunities and activity."
+          />
+        }
+      />
+
+      <Route
+        path="/industry/transactions"
+        element={
+          <WorkspacePlaceholderRoute
+            role="industry"
+            title="Transactions / Order History"
+            description="Review marketplace transactions and order history."
+          />
+        }
+      />
+
+      <Route
+        path="/industry/profile"
+        element={
+          <WorkspacePlaceholderRoute
+            role="industry"
+            title="Profile / My Documents"
+            description="Manage your organization profile and submitted documents."
+          />
+        }
+      />
+    </Route>
+  );
+}
+
+function RecyclerRoutes() {
+  return (
+    <Route element={<ProtectedRoute allowedRoles={["recycler"]} />}>
+      <Route path="/recycler/dashboard" element={<RecyclerDashboard />} />
+
+      <Route
+        path="/recycler/products"
+        element={
+          <WorkspacePlaceholderRoute
+            role="recycler"
+            title="Product Listings"
+            description="Create and manage products available through ReLeaf."
+          />
+        }
+      />
+
+      <Route
+        path="/recycler/marketplace"
+        element={
+          <WorkspacePlaceholderRoute
+            role="recycler"
+            title="Marketplace"
+            description="Source suitable materials and marketplace opportunities."
+          />
+        }
+      />
+
+      <Route
+        path="/recycler/subsidies"
+        element={
+          <WorkspacePlaceholderRoute
+            role="recycler"
+            title="Subsidy Discovery"
+            description="Discover subsidy opportunities relevant to your operation."
+          />
+        }
+      />
+
+      <Route
+        path="/recycler/nitrogen-credits"
+        element={
+          <WorkspacePlaceholderRoute
+            role="recycler"
+            title="Nitrogen Credits"
+            description="Review nitrogen-credit opportunities and activity."
+          />
+        }
+      />
+
+      <Route
+        path="/recycler/transactions"
+        element={
+          <WorkspacePlaceholderRoute
+            role="recycler"
+            title="Transactions / Order History"
+            description="Review marketplace transactions and order history."
+          />
+        }
+      />
+
+      <Route
+        path="/recycler/profile"
+        element={
+          <WorkspacePlaceholderRoute
+            role="recycler"
+            title="Profile / My Documents"
+            description="Manage your facility profile and submitted documents."
+          />
+        }
+      />
+    </Route>
+  );
+}
+
+function BuyerRoutes() {
+  return (
+    <Route element={<ProtectedRoute allowedRoles={["buyer"]} />}>
+      <Route path="/buyer/dashboard" element={<BuyerDashboard />} />
+
+      <Route
+        path="/buyer/marketplace"
+        element={
+          <WorkspacePlaceholderRoute
+            role="buyer"
+            title="Marketplace"
+            description="Discover materials and supplier opportunities."
+          />
+        }
+      />
+
+      <Route
+        path="/buyer/transactions"
+        element={
+          <WorkspacePlaceholderRoute
+            role="buyer"
+            title="Transactions / Order History"
+            description="Review purchases, orders and transaction history."
+          />
+        }
+      />
+
+      <Route
+        path="/buyer/profile"
+        element={
+          <WorkspacePlaceholderRoute
+            role="buyer"
+            title="Profile / My Documents"
+            description="Manage your business profile and submitted documents."
+          />
+        }
+      />
+    </Route>
   );
 }
 
 export default function AppRoutes() {
   return (
     <Routes>
-      {/* =====================================================
-          PUBLIC AUTH
-          ===================================================== */}
+      {PublicRoutes()}
+      {DashboardRoutes()}
+      {AdminRoutes()}
+      {IndustryRoutes()}
+      {RecyclerRoutes()}
+      {BuyerRoutes()}
 
-      <Route
-        path="/login"
-        element={<Login />}
-      />
-
-      <Route
-        path="/auth/callback"
-        element={
-          <AuthCallback />
-        }
-      />
-
-      {/* =====================================================
-          REGISTRATION FLOW
-          
-          These routes use the HttpOnly
-          registration authentication cookie.
-          ===================================================== */}
-
-      <Route
-        path="/register"
-        element={
-          <RegistrationEntry />
-        }
-      />
-
-      <Route
-        path="/register/details"
-        element={
-          <RegistrationDetailsRoute />
-        }
-      />
-
-      <Route
-        path="/registration/status"
-        element={
-          <RegistrationStatus />
-        }
-      />
-
-      {/* =====================================================
-          NORMAL APPLICATION
-          ===================================================== */}
-
-      <Route
-        element={
-          <ProtectedRoute />
-        }
-      >
-        <Route
-          path="/"
-          element={
-            <DashboardPlaceholder />
-          }
-        />
-      </Route>
-
-      {/* =====================================================
-          FALLBACK
-          ===================================================== */}
-
-      <Route
-        path="*"
-        element={
-          <Navigate
-            to="/"
-            replace
-          />
-        }
-      />
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }

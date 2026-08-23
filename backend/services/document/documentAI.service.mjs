@@ -1,6 +1,7 @@
 // services/document/documentAI.service.mjs
 
 import Document from "../../models/document.model.mjs";
+
 import { cloudinary } from "../../configs/cloudinary.mjs";
 
 import {
@@ -12,18 +13,12 @@ import {
 
 import { validateAIExtractionResponse } from "../../validators/document/document.validator.mjs";
 
-const DOCUMENT_ACCESS_TTL_SECONDS = 5 * 60;
-
 const SUPPORTED_DOCUMENT_TYPES = new Set([
   "cto",
   "gst_certificate",
   "lab_report",
   "certificate_of_analysis",
 ]);
-
-// ============================================================
-// ERROR HELPERS
-// ============================================================
 
 function createError(message, status = 500, code = "AI_SERVICE_ERROR") {
   return Object.assign(new Error(message), {
@@ -47,10 +42,6 @@ function notFound(message) {
 function conflict(message) {
   return createError(message, 409, "DOCUMENT_EXTRACTION_CONFLICT");
 }
-
-// ============================================================
-// DOCUMENT HELPERS
-// ============================================================
 
 function isSupportedDocumentType(documentType) {
   return SUPPORTED_DOCUMENT_TYPES.has(documentType);
@@ -83,7 +74,7 @@ function validateDocumentStorage(document) {
 
   if (
     typeof document.storage?.publicId !== "string" ||
-    !document.storage.publicId
+    !document.storage.publicId.trim()
   ) {
     throw createError(
       "Document storage identity is invalid",
@@ -93,13 +84,55 @@ function validateDocumentStorage(document) {
   }
 }
 
+function parseDocumentUrl(documentUrl) {
+  try {
+    return new URL(documentUrl);
+  } catch {
+    throw createError(
+      "Generated document URL is invalid",
+      500,
+      "INVALID_DOCUMENT_URL",
+    );
+  }
+}
+
+function validateGeneratedDocumentUrl(documentUrl) {
+  if (typeof documentUrl !== "string" || !documentUrl.trim()) {
+    throw createError(
+      "Cloudinary document URL was not generated",
+      500,
+      "DOCUMENT_URL_GENERATION_FAILED",
+    );
+  }
+
+  const parsedUrl = parseDocumentUrl(documentUrl);
+  const hostname = parsedUrl.hostname.trim().toLowerCase();
+
+  if (hostname !== "res.cloudinary.com") {
+    throw createError(
+      `Invalid Cloudinary delivery host: ${hostname}`,
+      500,
+      "INVALID_DOCUMENT_DELIVERY_HOST",
+    );
+  }
+
+  if (parsedUrl.protocol !== "https:") {
+    throw createError(
+      "Document delivery URL must use HTTPS",
+      500,
+      "INVALID_DOCUMENT_DELIVERY_PROTOCOL",
+    );
+  }
+
+  return parsedUrl;
+}
+
 function assertDocumentAccess(document, auth) {
   if (!auth?.userId) {
     throw unauthorized("Authentication required");
   }
 
   const isOwner = document.ownerId?.toString() === String(auth.userId);
-
   const isAdmin = auth.role === "admin";
 
   if (!isOwner && !isAdmin) {
@@ -107,9 +140,23 @@ function assertDocumentAccess(document, auth) {
   }
 }
 
-// ============================================================
-// LOAD DOCUMENT
-// ============================================================
+function createAuthenticatedDocumentUrl(publicId) {
+  if (typeof publicId !== "string" || !publicId.trim()) {
+    throw createError(
+      "Cloudinary public ID is required",
+      500,
+      "INVALID_DOCUMENT_STORAGE_ID",
+    );
+  }
+
+  return cloudinary.url(publicId, {
+    resource_type: "raw",
+    type: "authenticated",
+    secure: true,
+    sign_url: true,
+    secure_distribution: "res.cloudinary.com",
+  });
+}
 
 async function getDocumentForAI({ documentId, documentType, auth }) {
   const document = await Document.findById(documentId)
@@ -123,6 +170,8 @@ async function getDocumentForAI({ documentId, documentType, auth }) {
         "storage.resourceType",
         "storage.deliveryType",
         "storage.mimeType",
+        "storage.sizeBytes",
+        "storage.originalFilename",
         "extraction.status",
         "extraction.startedAt",
         "extraction.aiRequestId",
@@ -152,66 +201,28 @@ async function getDocumentForAI({ documentId, documentType, auth }) {
 
   validateDocumentStorage(document);
 
-  /*
-   * IMPORTANT:
-   *
-   * completed and failed are intentionally allowed
-   * because calling this endpoint is the explicit
-   * re-extraction action.
-   *
-   * processing is the only state that cannot be
-   * started again.
-   */
   if (document.extraction?.status === "processing") {
     throw conflict("Document extraction is already in progress");
   }
 
-  const now = Math.floor(Date.now() / 1000);
+  const documentUrl = createAuthenticatedDocumentUrl(document.storage.publicId);
 
-  const expiresAt = now + DOCUMENT_ACCESS_TTL_SECONDS;
-
-  const documentUrl = cloudinary.utils.private_download_url(
-    document.storage.publicId,
-    "pdf",
-    {
-      resource_type: "raw",
-      type: "authenticated",
-      expires_at: expiresAt,
-      attachment: false,
-    },
-  );
+  validateGeneratedDocumentUrl(documentUrl);
 
   return {
     document,
     documentUrl,
-    expiresAt,
   };
 }
-
-// ============================================================
-// EXTRACTION STATE
-// ============================================================
 
 async function markExtractionProcessing({
   documentId,
   aiRequestId,
   backendRequestId,
 }) {
-  /*
-   * Atomic state transition.
-   *
-   * Only one request can change the document
-   * into processing at a time.
-   */
   const result = await Document.findOneAndUpdate(
     {
       _id: documentId,
-
-      /*
-       * Explicitly reject an already running attempt.
-       *
-       * Missing status is treated as not_started.
-       */
       $or: [
         {
           "extraction.status": {
@@ -225,30 +236,18 @@ async function markExtractionProcessing({
         },
       ],
     },
-
     {
       $set: {
         "extraction.status": "processing",
-
         "extraction.startedAt": new Date(),
-
         "extraction.aiRequestId": aiRequestId,
-
         "extraction.backendRequestId": backendRequestId,
-
-        /*
-         * Remove old result/error state.
-         */
         "extraction.fields": undefined,
-
         "extraction.model": undefined,
-
         "extraction.extractedAt": undefined,
-
         "extraction.failureReason": undefined,
       },
     },
-
     {
       new: true,
     },
@@ -263,42 +262,21 @@ async function markExtractionProcessing({
   return result;
 }
 
-// ============================================================
-// COMPLETED STATE
-// ============================================================
-
 async function markExtractionCompleted({ documentId, aiRequestId, result }) {
-  /*
-   * CRITICAL:
-   *
-   * The completion update can only modify the same
-   * extraction attempt that started this request.
-   *
-   * This prevents stale/late requests from overwriting
-   * a newer extraction.
-   */
   const updateResult = await Document.updateOne(
     {
       _id: documentId,
-
       "extraction.status": "processing",
-
       "extraction.aiRequestId": aiRequestId,
     },
-
     {
       $set: {
         "extraction.status": "completed",
-
         "extraction.fields": result.fields,
-
         "extraction.model": result.model,
-
         "extraction.extractedAt": new Date(),
-
         "extraction.failureReason": undefined,
       },
-
       $unset: {
         "extraction.startedAt": "",
       },
@@ -312,48 +290,26 @@ async function markExtractionCompleted({ documentId, aiRequestId, result }) {
   }
 }
 
-// ============================================================
-// FAILED STATE
-// ============================================================
-
 async function markExtractionFailed({ documentId, aiRequestId, reason }) {
-  /*
-   * Only the active extraction attempt may mark itself failed.
-   */
   const updateResult = await Document.updateOne(
     {
       _id: documentId,
-
       "extraction.status": "processing",
-
       "extraction.aiRequestId": aiRequestId,
     },
-
     {
       $set: {
         "extraction.status": "failed",
-
         "extraction.failureReason": String(reason).slice(0, 1000),
       },
-
       $unset: {
         "extraction.startedAt": "",
       },
     },
   );
 
-  /*
-   * Do not throw here by default.
-   *
-   * If the extraction attempt has already been replaced,
-   * another attempt owns the document now.
-   */
   return updateResult.matchedCount === 1;
 }
-
-// ============================================================
-// SAFE FAILURE HANDLER
-// ============================================================
 
 async function failExtractionSafely({ documentId, aiRequestId, reason }) {
   try {
@@ -363,18 +319,9 @@ async function failExtractionSafely({ documentId, aiRequestId, reason }) {
       reason,
     });
   } catch {
-    /*
-     * Never hide the original AI/network failure
-     * because failure-state persistence itself failed.
-     *
-     * Operational monitoring should detect DB failures.
-     */
+    // Preserve the original extraction error.
   }
 }
-
-// ============================================================
-// MAIN AI EXTRACTION
-// ============================================================
 
 export async function extractDocumentWithAI({
   documentId,
@@ -396,20 +343,7 @@ export async function extractDocumentWithAI({
     );
   }
 
-  /*
-   * Backend request ID.
-   *
-   * req.id should normally already exist.
-   * createAIRequestId() is only a fallback.
-   */
   const backendRequestId = requestId || createAIRequestId();
-
-  /*
-   * A unique ID for THIS exact extraction attempt.
-   *
-   * This is deliberately different from the
-   * backend request ID.
-   */
   const aiRequestId = createAIRequestId();
 
   const { document, documentUrl } = await getDocumentForAI({
@@ -418,67 +352,43 @@ export async function extractDocumentWithAI({
     auth,
   });
 
-  /*
-   * Atomic:
-   *
-   * completed/failed/not_started
-   *          ↓
-   *      processing
-   *
-   * processing → rejected
-   */
   await markExtractionProcessing({
     documentId,
     aiRequestId,
     backendRequestId,
   });
 
+  const aiEndpoint = `${DOCUMENT_AI_CONFIG.baseUrl}/api/v1/documents/extract`;
+
   let response;
 
-  // ==========================================================
-  // CALL AI SERVICE
-  // ==========================================================
-
   try {
-    response = await fetch(
-      `${DOCUMENT_AI_CONFIG.baseUrl}/api/v1/documents/extract`,
-      {
-        method: "POST",
-
-        headers: {
-          "Content-Type": "application/json",
-
-          [DOCUMENT_AI_CONFIG.authHeader]: DOCUMENT_AI_CONFIG.serviceApiKey,
-
-          /*
-           * Correlation ID sent to AI service.
-           *
-           * The AI service must return this exact
-           * value as request_id.
-           */
-          "X-Request-ID": aiRequestId,
-        },
-
-        body: JSON.stringify({
-          document_id: String(document._id),
-
-          document_type: documentType,
-
-          document_url: documentUrl,
-        }),
-
-        signal: createAbortSignal(),
+    response = await fetch(aiEndpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        [DOCUMENT_AI_CONFIG.authHeader]: DOCUMENT_AI_CONFIG.serviceApiKey,
+        "X-Request-ID": aiRequestId,
       },
-    );
+      body: JSON.stringify({
+        document_id: String(document._id),
+        document_type: documentType,
+        document_url: documentUrl,
+      }),
+      signal: createAbortSignal(),
+    });
   } catch (err) {
-    const isTimeout = err?.name === "TimeoutError";
+    const isTimeout =
+      err?.name === "TimeoutError" || err?.name === "AbortError";
+
+    const errorMessage = err?.message || "Unknown AI service connection error";
 
     await failExtractionSafely({
       documentId,
       aiRequestId,
       reason: isTimeout
         ? "AI extraction timed out"
-        : "Could not connect to AI service",
+        : `Could not connect to AI service: ${errorMessage}`,
     });
 
     if (isTimeout) {
@@ -486,15 +396,11 @@ export async function extractDocumentWithAI({
     }
 
     throw createError(
-      "Could not connect to AI service",
+      `Could not connect to AI service: ${errorMessage}`,
       503,
       "AI_SERVICE_UNAVAILABLE",
     );
   }
-
-  // ==========================================================
-  // PARSE AI HTTP RESPONSE
-  // ==========================================================
 
   let body;
 
@@ -513,10 +419,6 @@ export async function extractDocumentWithAI({
       "AI_SERVICE_INVALID_RESPONSE",
     );
   }
-
-  // ==========================================================
-  // AI SERVICE ERROR
-  // ==========================================================
 
   if (!response.ok) {
     const detail = body?.detail;
@@ -539,17 +441,10 @@ export async function extractDocumentWithAI({
     );
   }
 
-  // ==========================================================
-  // STRICT AI RESPONSE VALIDATION
-  // ==========================================================
-
   const validation = validateAIExtractionResponse({
     body,
-
     expectedDocumentId: document._id,
-
     expectedDocumentType: documentType,
-
     expectedRequestId: aiRequestId,
   });
 
@@ -570,29 +465,16 @@ export async function extractDocumentWithAI({
 
   const validated = validation.data;
 
-  // ==========================================================
-  // SAVE COMPLETED RESULT
-  // ==========================================================
-
   const result = {
     requestId: backendRequestId,
-
     backendRequestId,
-
     aiRequestId,
-
     status: validated.status,
-
     documentId: validated.document_id,
-
     documentType: validated.document_type,
-
     model: validated.model,
-
     fields: validated.fields,
-
     pageCount: validated.page_count,
-
     aiRequestIdFromService: validated.request_id,
   };
 
@@ -602,13 +484,7 @@ export async function extractDocumentWithAI({
       aiRequestId,
       result,
     });
-  } catch (err) {
-    /*
-     * The AI succeeded but the database state transition
-     * did not complete.
-     *
-     * Do NOT mark this as a normal AI failure.
-     */
+  } catch {
     throw createError(
       "AI extraction succeeded but the result could not be persisted",
       503,

@@ -2,18 +2,15 @@
 
 import express from "express";
 import rateLimit from "express-rate-limit";
-
 import { validate } from "../../middlewares/validate.mjs";
 import { requireRegistrationAuth } from "../../middlewares/registrationAuth.mjs";
 import { requireAuth } from "../../middlewares/auth.mjs";
 import { csrfProtect } from "../../middlewares/csrf.mjs";
-
 import {
   documentUploadSignatureSchema,
   documentExtractionSchema,
   documentIdParamsSchema,
 } from "../../validators/document/document.validator.mjs";
-
 import {
   getUploadSignature,
   getDocumentAccessUrl,
@@ -55,9 +52,6 @@ const documentExtractionLimiter = rateLimit({
   },
 });
 
-/*
- * Generate a signed Cloudinary upload signature.
- */
 router.post(
   "/upload-signature",
   uploadSignatureLimiter,
@@ -69,9 +63,6 @@ router.post(
   getUploadSignature,
 );
 
-/*
- * Generate a short-lived private document access URL.
- */
 router.get(
   "/access-url/:documentId",
   documentAccessLimiter,
@@ -82,9 +73,6 @@ router.get(
   getDocumentAccessUrl,
 );
 
-/*
- * Extract structured data from a document using the AI service.
- */
 router.post(
   "/:documentId/extract",
   documentExtractionLimiter,

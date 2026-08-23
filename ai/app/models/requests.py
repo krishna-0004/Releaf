@@ -10,14 +10,12 @@ from pydantic import (
     field_validator,
 )
 
-
 DocumentType = Literal[
     "cto",
     "gst_certificate",
     "lab_report",
     "certificate_of_analysis",
 ]
-
 
 class ServiceTestRequest(BaseModel):
     model_config = ConfigDict(
@@ -30,7 +28,6 @@ class ServiceTestRequest(BaseModel):
         max_length=500,
     )
 
-
 class DocumentExtractionRequest(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -41,9 +38,7 @@ class DocumentExtractionRequest(BaseModel):
         min_length=1,
         max_length=100,
     )
-
     document_type: DocumentType
-
     document_url: AnyHttpUrl
 
     @field_validator("document_id")
@@ -53,12 +48,10 @@ class DocumentExtractionRequest(BaseModel):
         value: str,
     ) -> str:
         value = value.strip()
-
         if not value:
             raise ValueError(
                 "Document ID is required."
             )
-
         return value
 
     @field_validator("document_url")
@@ -71,20 +64,16 @@ class DocumentExtractionRequest(BaseModel):
             raise ValueError(
                 "Document URL must use HTTPS."
             )
-
         if value.username is not None:
             raise ValueError(
                 "Document URL must not contain credentials."
             )
-
         if value.password is not None:
             raise ValueError(
                 "Document URL must not contain credentials."
             )
-
         if value.fragment:
             raise ValueError(
                 "Document URL must not contain a fragment."
             )
-
         return value

@@ -13,32 +13,10 @@ from app.core.config import Settings
 
 logger = logging.getLogger(__name__)
 
-
 class PDFProcessingError(Exception):
-    """
-    Safe PDF-processing exception.
-
-    Internal network/provider details should not be exposed
-    through this exception.
-    """
-
+    pass
 
 class PDFService:
-    """
-    Secure PDF downloader and renderer.
-
-    Security goals:
-    - HTTPS only
-    - Explicit hostname allow-list
-    - Reject embedded credentials
-    - Reject private/reserved IPs
-    - No redirects
-    - Response-size limits
-    - PDF signature validation
-    - Page-count limits
-    - Rendering limits
-    """
-
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
 

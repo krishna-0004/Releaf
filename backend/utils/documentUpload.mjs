@@ -4,19 +4,12 @@ import crypto from "node:crypto";
 
 export const DOCUMENT_UPLOAD_CONFIG = Object.freeze({
   maxSizeBytes: 10 * 1024 * 1024,
-
   allowedMimeTypes: Object.freeze(["application/pdf"]),
-
   allowedFormats: Object.freeze(["pdf"]),
-
   allowedResourceType: "raw",
-
   allowedDeliveryType: "authenticated",
-
   signatureValiditySeconds: 60 * 60,
-
   signatureValidityMs: 60 * 60 * 1000,
-
   folderPrefix: "releaf/registration",
 });
 
@@ -45,10 +38,8 @@ export function getRequiredDocumentType(role) {
     case "industry":
     case "recycler":
       return "cto";
-
     case "buyer":
       return "gst_certificate";
-
     default:
       throw Object.assign(new Error("Unsupported registration role"), {
         status: 400,

@@ -4,8 +4,15 @@ import express from "express";
 import passport from "../../utils/passport.mjs";
 import rateLimit from "express-rate-limit";
 import { csrfProtect } from "../../middlewares/csrf.mjs";
-import { beginGoogleOAuth, verifyGoogleOAuthState } from "../../utils/oauthState.mjs";
-import { googleCallback, refreshAccessToken, logout } from "../../controllers/auth/auth.controller.mjs";
+import {
+  beginGoogleOAuth,
+  verifyGoogleOAuthState,
+} from "../../utils/oauthState.mjs";
+import {
+  googleCallback,
+  refreshAccessToken,
+  logout,
+} from "../../controllers/auth/auth.controller.mjs";
 
 const router = express.Router();
 
@@ -16,8 +23,7 @@ const authLimiter = rateLimit({
   legacyHeaders: false,
   message: {
     success: false,
-    message:
-      "Too many authentication attempts. Please try again later.",
+    message: "Too many authentication attempts. Please try again later.",
   },
 });
 
@@ -28,49 +34,30 @@ const refreshLimiter = rateLimit({
   legacyHeaders: false,
   message: {
     success: false,
-    message:
-      "Too many token refresh attempts. Please try again later.",
+    message: "Too many token refresh attempts. Please try again later.",
   },
 });
 
-router.get(
-  "/google",
-  authLimiter,
-  beginGoogleOAuth,
-  (req, res, next) => {
-    passport.authenticate(
-      "google",
-      {
-        scope: ["profile", "email"],
-        session: false,
-        state: req.oauthState,
-      },
-    )(req, res, next);
-  },
-);
+router.get("/google", authLimiter, beginGoogleOAuth, (req, res, next) => {
+  passport.authenticate("google", {
+    scope: ["profile", "email"],
+    session: false,
+    state: req.oauthState,
+  })(req, res, next);
+});
 
 router.get(
   "/google/callback",
   verifyGoogleOAuthState,
   passport.authenticate("google", {
     session: false,
-    failureRedirect:
-      `${process.env.FRONTEND_URL}/login?error=google_auth_failed`,
+    failureRedirect: `${process.env.FRONTEND_URL}/login?error=google_auth_failed`,
   }),
   googleCallback,
 );
 
-router.post(
-  "/refresh",
-  refreshLimiter,
-  csrfProtect,
-  refreshAccessToken,
-);
+router.post("/refresh", refreshLimiter, csrfProtect, refreshAccessToken);
 
-router.post(
-  "/logout",
-  csrfProtect,
-  logout,
-);
+router.post("/logout", csrfProtect, logout);
 
 export default router;

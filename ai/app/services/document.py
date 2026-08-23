@@ -2,14 +2,7 @@
 
 from urllib.parse import urlparse
 
-
 class DocumentService:
-    """
-    Request-level validation for ReLeaf documents.
-
-    Network-level URL validation is performed by PDFService.
-    """
-
     SUPPORTED_TYPES = frozenset(
         {
             "cto",
@@ -24,10 +17,7 @@ class DocumentService:
         cls,
         document_type: str,
     ) -> None:
-        if (
-            document_type
-            not in cls.SUPPORTED_TYPES
-        ):
+        if document_type not in cls.SUPPORTED_TYPES:
             raise ValueError(
                 "Unsupported document type."
             )
@@ -69,8 +59,8 @@ class DocumentService:
             )
 
         parsed = urlparse(
-                document_url.strip()
-            )
+            document_url.strip()
+        )
 
         if (
             parsed.scheme.lower() != "https"

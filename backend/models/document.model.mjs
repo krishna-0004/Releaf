@@ -10,7 +10,7 @@ const extractionSchema = new Schema(
       enum: ["not_started", "processing", "completed", "failed"],
       default: "not_started",
     },
-    
+
     // * Type-specific extracted fields. Exact structure is validated by Zod in the AI/service layer.
     fields: {
       type: Schema.Types.Mixed,
@@ -61,8 +61,13 @@ const extractionSchema = new Schema(
       trim: true,
       maxlength: 128,
     },
+    pageCount: {
+      type: Number,
+      min: 1,
+      max: 100,
+    },
   },
-  { _id: false }
+  { _id: false },
 );
 
 // * Document Verification
@@ -86,7 +91,7 @@ const verificationSchema = new Schema(
       maxlength: 2000,
     },
   },
-  { _id: false }
+  { _id: false },
 );
 
 //* Restoring Nitrogen Credit Metadata
@@ -98,7 +103,6 @@ const restorationEvidenceSchema = new Schema(
       enum: ["before", "during", "after", "context"],
     },
 
-    
     // * GPS coordinates extracted from the original image metadata. GeoJSON: [longitude, latitude]
     location: {
       type: {
@@ -139,7 +143,7 @@ const restorationEvidenceSchema = new Schema(
       type: Date,
     },
   },
-  { _id: false }
+  { _id: false },
 );
 
 // Cloudinary storage
@@ -168,7 +172,7 @@ const storageSchema = new Schema(
       default: "upload",
     },
 
-     /*
+    /*
      * DO NOT store a Cloudinary delivery URL.
      *
      * Authenticated document URLs are generated
@@ -196,10 +200,10 @@ const storageSchema = new Schema(
       maxlength: 128,
     },
   },
-  { _id: false }
+  { _id: false },
 );
 
-// * final document 
+// * final document
 const documentSchema = new Schema(
   {
     ownerId: {
@@ -232,12 +236,7 @@ const documentSchema = new Schema(
     entityType: {
       type: String,
       required: true,
-      enum: [
-        "User",
-        "Measurement",
-        "MarketplaceListing",
-        "RestorationClaim",
-      ],
+      enum: ["User", "Measurement", "MarketplaceListing", "RestorationClaim"],
       immutable: true,
     },
     type: {
@@ -293,7 +292,7 @@ const documentSchema = new Schema(
   {
     timestamps: true,
     minimize: true,
-  }
+  },
 );
 documentSchema.index(
   {
@@ -302,7 +301,7 @@ documentSchema.index(
   },
   {
     name: "idx_documents_owner_createdAt",
-  }
+  },
 );
 
 /*
@@ -321,7 +320,7 @@ documentSchema.index(
   },
   {
     name: "idx_documents_entity_createdAt",
-  }
+  },
 );
 
 /*
@@ -341,7 +340,7 @@ documentSchema.index(
   },
   {
     name: "idx_documents_owner_type_createdAt",
-  }
+  },
 );
 
 /*
@@ -359,7 +358,7 @@ documentSchema.index(
   {
     name: "idx_documents_type_verification_createdAt",
     sparse: true,
-  }
+  },
 );
 
 /*
@@ -372,7 +371,7 @@ documentSchema.index(
   },
   {
     name: "idx_documents_extraction_status_createdAt",
-  }
+  },
 );
 
 /*
@@ -388,7 +387,7 @@ documentSchema.index(
   {
     unique: true,
     name: "uq_documents_storage_asset",
-  }
+  },
 );
 
 /*
@@ -403,7 +402,7 @@ documentSchema.index(
   {
     sparse: true,
     name: "idx_documents_restoration_location_2dsphere",
-  }
+  },
 );
 
 documentSchema.index(
@@ -412,8 +411,7 @@ documentSchema.index(
     createdAt: -1,
   },
   {
-    name:
-      "idx_documents_extraction_status_createdAt",
+    name: "idx_documents_extraction_status_createdAt",
   },
 );
 

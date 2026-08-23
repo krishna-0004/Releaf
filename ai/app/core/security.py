@@ -1,6 +1,7 @@
 # app/core/security.py
 
 import secrets
+
 from fastapi import HTTPException, Request, status
 
 def require_ai_service_auth(request: Request) -> None:
