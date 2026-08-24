@@ -21,6 +21,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 
+import NotificationBell from "../notifications/NotificationBell.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
 
 const ROLE_CONFIG = {
@@ -543,7 +544,10 @@ export default function WorkspaceLayout({ role, children }) {
           </div>
 
           {/* Header account */}
+          {/* Header account */}
           <div className="flex shrink-0 items-center gap-3">
+            <NotificationBell />
+
             <div className="hidden text-right sm:block">
               <p className="max-w-47.5 truncate text-xs font-semibold text-slate-900">
                 {displayName}

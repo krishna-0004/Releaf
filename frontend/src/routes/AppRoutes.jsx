@@ -19,6 +19,7 @@ import AdminLayout from "../components/admin/AdminLayout.jsx";
 import AdminDashboard from "../pages/admin/AdminDashboard.jsx";
 import AdminRegistrations from "../pages/admin/AdminRegistrations.jsx";
 import AdminRegistrationReview from "../pages/admin/AdminRegistrationReview.jsx";
+import AdminAuditLog from "../pages/admin/AdminAuditLog.jsx";
 
 import DashboardRedirect from "../pages/dashboard/DashboardRedirect.jsx";
 import IndustryDashboard from "../pages/dashboard/IndustryDashboard.jsx";
@@ -126,16 +127,7 @@ function AdminRoutes() {
           }
         />
 
-        <Route
-          path="audit-log"
-          element={
-            <WorkspacePlaceholderRoute
-              role="admin"
-              title="Audit Log"
-              description="Review administrative and system activity."
-            />
-          }
-        />
+        <Route path="audit-log" element={<AdminAuditLog />} />
       </Route>
     </Route>
   );
