@@ -3,19 +3,29 @@
 import express from "express";
 import rateLimit from "express-rate-limit";
 import { validate } from "../../middlewares/validate.mjs";
+import { requireAuth, requireRole } from "../../middlewares/auth.mjs";
 import { requireRegistrationAuth } from "../../middlewares/registrationAuth.mjs";
-import { requireAuth } from "../../middlewares/auth.mjs";
 import { csrfProtect } from "../../middlewares/csrf.mjs";
 import {
   documentUploadSignatureSchema,
   documentExtractionSchema,
   documentIdParamsSchema,
+  operationalDocumentUploadSignatureSchema,
+  operationalIndustryLabReportPrepareSchema,
+  operationalIndustryMeasurementConfirmSchema,
+  operationalRecyclerCertificateOfAnalysisPrepareSchema,
 } from "../../validators/document/document.validator.mjs";
 import {
   getUploadSignature,
   getDocumentAccessUrl,
   extractDocument,
 } from "../../controllers/document/document.controller.mjs";
+import {
+  createOperationalUploadSignatureHandler,
+  prepareIndustryLabReportHandler,
+  confirmIndustryMeasurementHandler,
+  prepareRecyclerCertificateOfAnalysisHandler,
+} from "../../controllers/document/operationalDocument.controller.mjs";
 
 const router = express.Router();
 
@@ -83,6 +93,53 @@ router.post(
     body: documentExtractionSchema,
   }),
   extractDocument,
+);
+
+router.post(
+  "/operational/upload-signature",
+  uploadSignatureLimiter,
+  requireAuth,
+  csrfProtect,
+  validate({
+    body: operationalDocumentUploadSignatureSchema,
+  }),
+  createOperationalUploadSignatureHandler,
+);
+
+router.post(
+  "/operational/industry/prepare",
+  documentExtractionLimiter,
+  requireAuth,
+  requireRole("industry"),
+  csrfProtect,
+  validate({
+    body: operationalIndustryLabReportPrepareSchema,
+  }),
+  prepareIndustryLabReportHandler,
+);
+
+router.post(
+  "/operational/industry/confirm",
+  documentExtractionLimiter,
+  requireAuth,
+  requireRole("industry"),
+  csrfProtect,
+  validate({
+    body: operationalIndustryMeasurementConfirmSchema,
+  }),
+  confirmIndustryMeasurementHandler,
+);
+
+router.post(
+  "/operational/recycler/prepare",
+  documentExtractionLimiter,
+  requireAuth,
+  requireRole("recycler"),
+  csrfProtect,
+  validate({
+    body: operationalRecyclerCertificateOfAnalysisPrepareSchema,
+  }),
+  prepareRecyclerCertificateOfAnalysisHandler,
 );
 
 export default router;
