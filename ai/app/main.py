@@ -19,12 +19,16 @@ from app.core.logging import configure_logging
 from app.providers.nvidia import NVIDIAProvider
 from app.services.extraction import ExtractionError
 
+
 settings = get_settings()
 configure_logging(settings.log_level)
+
 logger = logging.getLogger(__name__)
+
 
 def _new_request_id() -> str:
     return str(uuid.uuid4())
+
 
 def _safe_request_id(value: str | None) -> str:
     if not value:
@@ -40,16 +44,14 @@ def _safe_request_id(value: str | None) -> str:
 
     return value
 
+
 def _error_response(
     request: Request,
     status_code: int,
     code: str,
     message: str,
 ) -> JSONResponse:
-    request_id = getattr(request.state, "request_id", None)
-
-    if not request_id:
-        request_id = _new_request_id()
+    request_id = getattr(request.state, "request_id", None) or _new_request_id()
 
     return JSONResponse(
         status_code=status_code,
@@ -66,12 +68,14 @@ def _error_response(
         },
     )
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.settings = settings
     app.state.extraction_semaphore = asyncio.Semaphore(
         settings.max_concurrent_extractions
     )
+
     provider: NVIDIAProvider | None = None
 
     if settings.environment == "production":
@@ -92,20 +96,16 @@ async def lifespan(app: FastAPI):
 
     if settings.cors_enabled and not settings.cors_origins:
         raise RuntimeError(
-            "AI_CORS_ORIGINS must contain at least one origin when CORS is enabled."
+            "AI_CORS_ORIGINS must contain at least one "
+            "origin when CORS is enabled."
         )
 
     try:
         provider = NVIDIAProvider(settings)
         app.state.nvidia_provider = provider
 
-        logger.info(
-            "ReLeaf AI service started environment=%s version=%s",
-            settings.environment,
-            settings.service_version,
-        )
-
         yield
+
     finally:
         if provider is not None:
             try:
@@ -113,7 +113,6 @@ async def lifespan(app: FastAPI):
             except Exception:
                 logger.exception("NVIDIA provider cleanup failed.")
 
-        logger.info("ReLeaf AI service shutdown completed.")
 
 app = FastAPI(
     title=settings.service_name,
@@ -121,6 +120,7 @@ app = FastAPI(
     description="Document AI service for ReLeaf 2.0.",
     lifespan=lifespan,
 )
+
 
 if settings.cors_enabled and settings.cors_origins:
     app.add_middleware(
@@ -134,6 +134,7 @@ if settings.cors_enabled and settings.cors_origins:
             settings.service_auth_header,
         ],
     )
+
 
 @app.middleware("http")
 async def request_size_middleware(
@@ -182,6 +183,7 @@ async def request_size_middleware(
 
     return await call_next(request)
 
+
 @app.middleware("http")
 async def request_context_middleware(
     request: Request,
@@ -192,18 +194,13 @@ async def request_context_middleware(
     )
     request.state.request_id = request_id
 
-    try:
-        response = await call_next(request)
-    except Exception:
-        logger.exception(
-            "Unhandled request exception request_id=%s",
-            request_id,
-        )
-        raise
+    response = await call_next(request)
 
     response.headers[settings.request_id_header] = request_id
     response.headers.setdefault("Cache-Control", "no-store")
+
     return response
+
 
 @app.middleware("http")
 async def security_headers_middleware(
@@ -216,14 +213,8 @@ async def security_headers_middleware(
         "X-Content-Type-Options",
         "nosniff",
     )
-    response.headers.setdefault(
-        "X-Frame-Options",
-        "DENY",
-    )
-    response.headers.setdefault(
-        "Referrer-Policy",
-        "no-referrer",
-    )
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
     response.headers.setdefault(
         "Permissions-Policy",
         "camera=(), microphone=(), geolocation=()",
@@ -231,6 +222,7 @@ async def security_headers_middleware(
     response.headers.setdefault("Cache-Control", "no-store")
 
     return response
+
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(
@@ -244,6 +236,7 @@ async def validation_exception_handler(
         "Request validation failed.",
     )
 
+
 @app.exception_handler(ExtractionError)
 async def extraction_exception_handler(
     request: Request,
@@ -251,23 +244,13 @@ async def extraction_exception_handler(
 ):
     logger.warning(
         "Document extraction failed request_id=%s reason=%s",
-        getattr(
-            request.state,
-            "request_id",
-            "unknown",
-        ),
+        getattr(request.state, "request_id", "unknown"),
         str(exc),
-    )
-
-    status_code = getattr(
-        exc,
-        "status_code",
-        502,
     )
 
     return _error_response(
         request,
-        status_code,
+        getattr(exc, "status_code", 502),
         getattr(
             exc,
             "code",
@@ -275,6 +258,7 @@ async def extraction_exception_handler(
         ),
         str(exc),
     )
+
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(
@@ -292,6 +276,7 @@ async def unhandled_exception_handler(
         "INTERNAL_SERVER_ERROR",
         "An unexpected server error occurred.",
     )
+
 
 app.include_router(health_router)
 app.include_router(api_router)

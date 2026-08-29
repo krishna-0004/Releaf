@@ -63,7 +63,7 @@ export async function createDocumentUploadSignature({
     throw badRequest("Invalid document upload purpose");
   }
 
-  if (role !== "industry" && role !== "recycler" && role !== "buyer") {
+  if (!["industry", "recycler", "buyer"].includes(role)) {
     throw badRequest("Invalid registration role");
   }
 
@@ -80,10 +80,8 @@ export async function createDocumentUploadSignature({
     .select("_id role status contact.email")
     .lean();
 
-  if (purpose === "registration") {
-    if (existingUser) {
-      throw conflict("An account already exists for this Google account");
-    }
+  if (purpose === "registration" && existingUser) {
+    throw conflict("An account already exists for this Google account");
   }
 
   if (purpose === "resubmission") {
@@ -232,7 +230,6 @@ export async function createDocumentAccessUrl({ documentId, auth }) {
 
   const now = Math.floor(Date.now() / 1000);
   const expiresAt = now + DOCUMENT_ACCESS_TTL_SECONDS;
-
   const url = cloudinary.utils.private_download_url(
     document.storage.publicId,
     "pdf",

@@ -1,24 +1,5 @@
 // src/utils/registrationVerification.js
 
-/*
- * ============================================================
- * ReLeaf Registration Verification Engine
- * ============================================================
- *
- * IMPORTANT:
- *
- * This is a DECISION-SUPPORT layer.
- *
- * It does NOT mean:
- *   "AI verified this company."
- *
- * It means:
- *   "The available registration data and extracted document
- *    evidence were compared using deterministic checks."
- *
- * The Admin remains the final authority.
- */
-
 const ROLE_LABELS = {
   industry: "Industry",
   recycler: "Recycler",
@@ -31,11 +12,7 @@ const DOCUMENT_TYPE_LABELS = {
 };
 
 function isObject(value) {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    !Array.isArray(value)
-  );
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function cleanString(value) {
@@ -68,30 +45,43 @@ function normalizeCompact(value) {
 }
 
 function normalizeKey(value) {
-  return String(value)
+  return String(value || "")
     .toLowerCase()
     .replace(/[^a-z0-9]/g, "");
 }
 
-/*
- * Recursively search an extraction object.
- *
- * This makes the UI tolerant of:
- *
- * company_name
- * companyName
- * company-name
- *
- * and nested extraction responses.
- */
+function normalizeBoolean(value) {
+  if (value === true || value === false) {
+    return value;
+  }
+
+  const normalized = normalizeText(value);
+
+  if (
+    normalized === "true" ||
+    normalized === "yes" ||
+    normalized === "present"
+  ) {
+    return true;
+  }
+
+  if (
+    normalized === "false" ||
+    normalized === "no" ||
+    normalized === "absent"
+  ) {
+    return false;
+  }
+
+  return null;
+}
+
 function findFieldValue(source, aliases) {
   if (!source || !isObject(source)) {
     return null;
   }
 
-  const wanted = new Set(
-    aliases.map((alias) => normalizeKey(alias)),
-  );
+  const wanted = new Set(aliases.map((alias) => normalizeKey(alias)));
 
   for (const [key, value] of Object.entries(source)) {
     if (wanted.has(normalizeKey(key))) {
@@ -100,12 +90,14 @@ function findFieldValue(source, aliases) {
   }
 
   for (const value of Object.values(source)) {
-    if (isObject(value)) {
-      const nested = findFieldValue(value, aliases);
+    if (!isObject(value)) {
+      continue;
+    }
 
-      if (nested !== null && nested !== undefined) {
-        return nested;
-      }
+    const nested = findFieldValue(value, aliases);
+
+    if (nested !== null && nested !== undefined) {
+      return nested;
     }
   }
 
@@ -133,24 +125,24 @@ function fieldRaw(source, aliases) {
 }
 
 function tokenSet(value) {
+  const ignoredTokens = new Set([
+    "private",
+    "limited",
+    "ltd",
+    "pvt",
+    "company",
+    "co",
+    "inc",
+    "the",
+    "and",
+    "ms",
+    "m",
+  ]);
+
   return new Set(
     normalizeText(value)
       .split(" ")
-      .filter(
-        (token) =>
-          token.length > 2 &&
-          ![
-            "private",
-            "limited",
-            "ltd",
-            "pvt",
-            "company",
-            "co",
-            "inc",
-            "the",
-            "and",
-          ].includes(token),
-      ),
+      .filter((token) => token.length > 1 && !ignoredTokens.has(token)),
   );
 }
 
@@ -172,15 +164,12 @@ function similarityScore(left, right) {
 
   const union = new Set([...a, ...b]).size;
 
-  if (!union) {
-    return 0;
-  }
-
-  return intersection / union;
+  return union > 0 ? intersection / union : 0;
 }
 
 function compareNames(registrationValue, documentValue) {
   const registration = normalizeText(registrationValue);
+
   const document = normalizeText(documentValue);
 
   if (!registration || !document) {
@@ -192,19 +181,20 @@ function compareNames(registrationValue, documentValue) {
     };
   }
 
-  if (registration === document) {
+  const normalizedRegistration = registration.replace(/^m s\s+/, "");
+
+  const normalizedDocument = document.replace(/^m s\s+/, "");
+
+  if (normalizedRegistration === normalizedDocument) {
     return {
       status: "passed",
       confidence: 1,
       reason:
-        "The registered company name exactly matches the extracted document name.",
+        "The registered company name matches the extracted document name.",
     };
   }
 
-  const score = similarityScore(
-    registration,
-    document,
-  );
+  const score = similarityScore(registration, document);
 
   if (score >= 0.7) {
     return {
@@ -239,13 +229,9 @@ function normalizeState(value) {
 }
 
 function compareStates(registrationValue, documentValue) {
-  const registration = normalizeState(
-    registrationValue,
-  );
+  const registration = normalizeState(registrationValue);
 
-  const document = normalizeState(
-    documentValue,
-  );
+  const document = normalizeState(documentValue);
 
   if (!registration || !document) {
     return {
@@ -277,84 +263,53 @@ function compareStates(registrationValue, documentValue) {
   };
 }
 
-function normalizeCategory(value) {
-  const text = normalizeText(value);
-
-  if (text.includes("red")) {
-    return "red";
-  }
-
-  if (text.includes("orange")) {
-    return "orange";
-  }
-
-  if (text.includes("green")) {
-    return "green";
-  }
-
-  if (text.includes("white")) {
-    return "white";
-  }
-
-  return text;
-}
-
-function comparePollutionCategory(
-  registrationValue,
-  documentValue,
-) {
-  const registration = normalizeCategory(
-    registrationValue,
-  );
-
-  const document = normalizeCategory(
-    documentValue,
-  );
-
-  if (!registration || !document) {
-    return {
-      status: "review",
-      confidence: 0,
-      reason:
-        "The pollution category could not be confidently compared.",
-    };
-  }
-
-  if (registration === document) {
-    return {
-      status: "passed",
-      confidence: 1,
-      reason:
-        "The pollution category selected during registration matches the category extracted from the CTO.",
-    };
-  }
-
-  return {
-    status: "failed",
-    confidence: 1,
-    reason:
-      "The pollution category on the CTO conflicts with the category submitted during registration.",
-  };
-}
-
 function parseDate(value) {
-  if (!value) {
+  const text = cleanString(value);
+
+  if (!text) {
     return null;
   }
 
-  const date = new Date(value);
+  const isoMatch = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
 
-  if (Number.isNaN(date.getTime())) {
-    return null;
+  if (isoMatch) {
+    const [, year, month, day] = isoMatch;
+
+    const date = new Date(
+      Date.UTC(Number(year), Number(month) - 1, Number(day)),
+    );
+
+    return Number.isNaN(date.getTime()) ? null : date;
   }
 
-  return date;
+  const dmyMatch = text.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
+
+  if (dmyMatch) {
+    const [, day, month, year] = dmyMatch;
+
+    const date = new Date(
+      Date.UTC(Number(year), Number(month) - 1, Number(day)),
+    );
+
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
+  const ymdMatch = text.match(/^(\d{4})\/(\d{2})\/(\d{2})$/);
+
+  if (ymdMatch) {
+    const [, year, month, day] = ymdMatch;
+
+    const date = new Date(
+      Date.UTC(Number(year), Number(month) - 1, Number(day)),
+    );
+
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
+  return null;
 }
 
-function checkDocumentValidity(
-  validFrom,
-  validUntil,
-) {
+function checkDocumentValidity(validFrom, validUntil) {
   const from = parseDate(validFrom);
   const until = parseDate(validUntil);
   const now = new Date();
@@ -363,8 +318,16 @@ function checkDocumentValidity(
     return {
       status: "review",
       confidence: 0,
+      reason: "No usable validity dates were extracted from the document.",
+    };
+  }
+
+  if (from && until && from > until) {
+    return {
+      status: "review",
+      confidence: 0.5,
       reason:
-        "No usable validity dates were extracted from the document.",
+        "The extracted validity dates appear inconsistent and should be manually checked.",
     };
   }
 
@@ -372,8 +335,7 @@ function checkDocumentValidity(
     return {
       status: "failed",
       confidence: 1,
-      reason:
-        "The extracted document validity period has expired.",
+      reason: "The extracted document validity period has expired.",
     };
   }
 
@@ -381,8 +343,7 @@ function checkDocumentValidity(
     return {
       status: "review",
       confidence: 1,
-      reason:
-        "The extracted document validity period has not started yet.",
+      reason: "The extracted document validity period has not started yet.",
     };
   }
 
@@ -394,48 +355,32 @@ function checkDocumentValidity(
   };
 }
 
-function checkPresence(
-  value,
-  label,
-  successReason,
-) {
+function checkPresence(value, label, successReason) {
   if (cleanString(value)) {
     return {
       status: "passed",
       confidence: 1,
-      reason:
-        successReason ||
-        `${label} was found in the document.`,
+      reason: successReason || `${label} was found in the document.`,
     };
   }
 
   return {
     status: "review",
     confidence: 0,
-    reason:
-      `${label} could not be confidently extracted from the document.`,
+    reason: `${label} could not be confidently extracted from the document.`,
   };
 }
 
-function checkDocumentType(
-  role,
-  documentType,
-) {
-  const expected =
-    role === "buyer"
-      ? "gst_certificate"
-      : "cto";
+function checkDocumentType(role, documentType) {
+  const expected = role === "buyer" ? "gst_certificate" : "cto";
 
-  const expectedLabel =
-    DOCUMENT_TYPE_LABELS[expected] ||
-    expected;
+  const expectedLabel = DOCUMENT_TYPE_LABELS[expected] || expected;
 
   if (!documentType) {
     return {
       status: "review",
       confidence: 0,
-      reason:
-        "The document type could not be confirmed.",
+      reason: "The document type could not be confirmed.",
     };
   }
 
@@ -443,8 +388,45 @@ function checkDocumentType(
     return {
       status: "passed",
       confidence: 1,
+      reason: `The submitted document type is ${expectedLabel}, which is required for this role.`,
+    };
+  }
+
+  return {
+    status: "failed",
+    confidence: 1,
+    reason: `This role requires ${expectedLabel}, but a different document type was supplied.`,
+  };
+}
+
+function compareConsentNumber(registrationValue, documentValue) {
+  const registration = normalizeCompact(registrationValue);
+
+  const document = normalizeCompact(documentValue);
+
+  if (!document) {
+    return {
+      status: "review",
+      confidence: 0,
       reason:
-        `The submitted document type is ${expectedLabel}, which is required for this role.`,
+        "Consent number could not be confidently extracted from the document.",
+    };
+  }
+
+  if (!registration) {
+    return {
+      status: "passed",
+      confidence: 0.8,
+      reason: "A consent number was extracted from the CTO.",
+    };
+  }
+
+  if (registration === document) {
+    return {
+      status: "passed",
+      confidence: 1,
+      reason:
+        "The registered consent number matches the consent number extracted from the CTO.",
     };
   }
 
@@ -452,84 +434,86 @@ function checkDocumentType(
     status: "failed",
     confidence: 1,
     reason:
-      `This role requires ${expectedLabel}, but a different document type was supplied.`,
+      "The consent number extracted from the CTO does not match the registration data.",
   };
 }
 
-function checkGstin(value) {
-  const gstin = normalizeCompact(value);
+function normalizeGst(value) {
+  return cleanString(value)
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+}
 
-  if (!gstin) {
+function compareGstNumber(registrationValue, documentValue) {
+  const registration = normalizeGst(registrationValue);
+
+  const document = normalizeGst(documentValue);
+
+  if (!document) {
     return {
       status: "review",
       confidence: 0,
       reason:
-        "GSTIN could not be extracted from the certificate.",
+        "GST number could not be confidently extracted from the document.",
     };
   }
 
-  /*
-   * Standard Indian GSTIN structure:
-   * 2 digits + 10 PAN chars + 1 entity digit +
-   * Z + 1 checksum character.
-   *
-   * This is only a format check.
-   * It is NOT a government GST lookup.
-   */
-  const valid = /^[0-9]{2}[A-Z0-9]{10}[0-9][Z][A-Z0-9]$/i.test(
-    gstin,
-  );
-
-  if (!valid) {
+  if (!registration) {
     return {
-      status: "failed",
+      status: "review",
+      confidence: 0.8,
+      reason:
+        "A GST number was extracted, but no registered GST number is available for comparison.",
+    };
+  }
+
+  if (registration === document) {
+    return {
+      status: "passed",
       confidence: 1,
       reason:
-        "The extracted GSTIN does not match the expected GSTIN format.",
+        "The registered GST number matches the GST number extracted from the certificate.",
     };
   }
 
   return {
-    status: "passed",
+    status: "failed",
     confidence: 1,
     reason:
-      "The extracted GSTIN matches the expected GSTIN format. Government registration status was not independently queried.",
+      "The GST number extracted from the document does not match the registration data.",
   };
 }
 
-function checkActiveRegistration(value) {
-  const status = normalizeText(value);
+function normalizeCategory(value) {
+  return normalizeText(value)
+    .replace(/\bcategory\b/g, "")
+    .trim();
+}
 
-  if (!status) {
+function comparePollutionCategory(registrationValue, documentValue) {
+  const registration = normalizeCategory(registrationValue);
+
+  const document = normalizeCategory(documentValue);
+
+  if (!registration || !document) {
     return {
       status: "review",
       confidence: 0,
       reason:
-        "GST registration status could not be extracted.",
+        "The pollution category could not be fully compared because one or both values are missing.",
     };
   }
 
   if (
-    status === "active" ||
-    status.includes("active")
+    registration === document ||
+    registration.includes(document) ||
+    document.includes(registration)
   ) {
     return {
       status: "passed",
       confidence: 1,
       reason:
-        "The document indicates an active GST registration.",
-    };
-  }
-
-  if (
-    status.includes("cancel") ||
-    status.includes("suspend")
-  ) {
-    return {
-      status: "failed",
-      confidence: 1,
-      reason:
-        "The document indicates that the GST registration is not active.",
+        "The pollution category extracted from the document matches the registered category.",
     };
   }
 
@@ -537,60 +521,127 @@ function checkActiveRegistration(value) {
     status: "review",
     confidence: 1,
     reason:
-      "The extracted GST registration status needs manual confirmation.",
+      "The extracted pollution category differs from the registered category and should be manually reviewed.",
   };
 }
 
-function checkRecyclerActivity(value) {
-  const text = normalizeText(value);
+function normalizeTechnology(value) {
+  return normalizeText(value)
+    .replace(/\bammonia\b/g, "ammonia")
+    .trim();
+}
+
+const RECYCLER_ACTIVITY_PATTERNS = [
+  {
+    technology: "ammonia_stripping",
+    patterns: [
+      "ammonia stripping",
+      "air ammonia stripping",
+      "thermal ammonia stripping",
+      "stripping ammonia",
+    ],
+  },
+  {
+    technology: "acid_scrubbing",
+    patterns: ["acid scrubbing", "acid scrubber", "scrubbing"],
+  },
+  {
+    technology: "anaerobic_digestion",
+    patterns: [
+      "anaerobic digestion",
+      "anaerobic digester",
+      "biogas generation",
+      "biogas plant",
+    ],
+  },
+  {
+    technology: "composting",
+    patterns: ["composting", "compost", "organic waste processing"],
+  },
+  {
+    technology: "recycling",
+    patterns: ["recycling", "recycle"],
+  },
+  {
+    technology: "recovery",
+    patterns: [
+      "recovery",
+      "resource recovery",
+      "nutrient recovery",
+      "material recovery",
+    ],
+  },
+  {
+    technology: "treatment",
+    patterns: ["treatment", "processing", "reuse", "resource utilization"],
+  },
+];
+
+function detectRecyclerActivities(value) {
+  const text = normalizeTechnology(value);
+
+  if (!text) {
+    return [];
+  }
+
+  const detected = [];
+
+  for (const item of RECYCLER_ACTIVITY_PATTERNS) {
+    const matched = item.patterns.some((pattern) => text.includes(pattern));
+
+    if (matched) {
+      detected.push(item.technology);
+    }
+  }
+
+  return [...new Set(detected)];
+}
+
+function checkRecyclerActivity(authorizedActivity, declaredTechnologies = []) {
+  const text = normalizeText(authorizedActivity);
 
   if (!text) {
     return {
       status: "review",
       confidence: 0,
-      reason:
-        "Authorized activity could not be extracted from the CTO.",
+      reason: "Authorized activity could not be extracted from the CTO.",
     };
   }
 
-  const positiveTerms = [
-    "recycl",
-    "recover",
-    "treatment",
-    "processing",
-    "reuse",
-  ];
+  const detectedActivities = detectRecyclerActivities(authorizedActivity);
 
-  const negativeTerms = [
-    "discharge only",
-    "discharge",
-  ];
+  const normalizedDeclared = Array.isArray(declaredTechnologies)
+    ? declaredTechnologies
+        .map((item) => normalizeTechnology(String(item).replace(/_/g, " ")))
+        .filter(Boolean)
+    : [];
 
-  const positive = positiveTerms.some(
-    (term) => text.includes(term),
+  const declaredMatch = normalizedDeclared.some((technology) =>
+    text.includes(technology),
   );
 
-  const onlyDischarge =
-    !positive &&
-    negativeTerms.some((term) =>
-      text.includes(term),
-    );
-
-  if (positive) {
+  if (declaredMatch || detectedActivities.length > 0) {
     return {
       status: "passed",
-      confidence: 0.9,
-      reason:
-        "The CTO activity description contains recycling, recovery, treatment, processing, or reuse language.",
+      confidence: declaredMatch ? 1 : 0.9,
+      reason: declaredMatch
+        ? "The CTO activity description contains a recovery technology declared during registration."
+        : "The CTO activity description contains recognized recycling, recovery, treatment, or resource-processing activity.",
     };
   }
 
-  if (onlyDischarge) {
+  const dischargeOnly =
+    text.includes("discharge only") ||
+    (text.includes("discharge") &&
+      !text.includes("treatment") &&
+      !text.includes("recovery"));
+
+  if (dischargeOnly) {
     return {
       status: "failed",
       confidence: 0.9,
       reason:
-        "The CTO activity description appears to describe discharge rather than recycling/recovery/treatment activity.",
+        "The CTO activity description appears to describe discharge rather than recycling, recovery, or treatment activity.",
     };
   }
 
@@ -598,7 +649,7 @@ function checkRecyclerActivity(value) {
     status: "review",
     confidence: 0.5,
     reason:
-      "The authorized activity should be manually checked to confirm that recycling/recovery/treatment is permitted.",
+      "The authorized activity should be manually checked to confirm that recycling, recovery, treatment, or resource-processing is permitted.",
   };
 }
 
@@ -624,100 +675,103 @@ function createCheck({
   };
 }
 
-function createIndustryChecks({
-  registration,
-  fields,
-  documentType,
-}) {
-  const profile = registration.profile || {};
-  const cto = profile.cto || {};
-  const address = registration.address || {};
-
-  const companyName = registration.company?.name;
-
-  const documentCompanyName = fieldText(
-    fields,
-    [
+function getCommonCtoFields(fields) {
+  return {
+    documentCompanyName: fieldText(fields, [
       "company_name",
+      "companyName",
       "unit_name",
       "unitName",
       "applicant_name",
       "industry_name",
-    ],
-  );
+    ]),
 
-  const validFrom = fieldText(
-    fields,
-    [
+    validFrom: fieldText(fields, [
       "valid_from",
       "validFrom",
       "consent_valid_from",
+      "consentValidFrom",
       "validity_start",
-    ],
-  );
+      "validityStart",
+      "issue_date",
+    ]),
 
-  const validUntil = fieldText(
-    fields,
-    [
+    validUntil: fieldText(fields, [
       "valid_until",
       "validUntil",
       "consent_valid_until",
+      "consentValidUntil",
+      "consent_valid_to",
+      "consentValidTo",
       "validity_end",
+      "validityEnd",
       "expiry_date",
-    ],
-  );
+      "expiryDate",
+    ]),
 
-  const issuingState = fieldText(
-    fields,
-    [
-      "issuing_state",
-      "issuingState",
-      "state",
-    ],
-  );
+    issuingState: fieldText(fields, ["issuing_state", "issuingState", "state"]),
 
-  const issuingSpcb = fieldText(
-    fields,
-    [
+    issuingSpcb: fieldText(fields, [
       "issuing_spcb",
       "issuingSpcb",
       "spcb",
       "pollution_control_board",
-    ],
-  );
+    ]),
 
-  const pollutionCategory = fieldText(
-    fields,
-    [
-      "pollution_category",
-      "pollutionCategory",
-      "category",
-    ],
-  );
-
-  const consentNumber = fieldText(
-    fields,
-    [
+    consentNumber: fieldText(fields, [
       "consent_number",
       "consentNumber",
       "cto_consent_number",
       "consent_no",
-    ],
-  );
+    ]),
+
+    pollutionCategory: fieldText(fields, [
+      "pollution_category",
+      "pollutionCategory",
+      "industry_category",
+      "industryCategory",
+      "category",
+    ]),
+  };
+}
+
+function createIndustryChecks({ registration, fields, documentType }) {
+  const profile = registration.profile || {};
+
+  const cto = profile.cto || {};
+
+  const address = registration.address || {};
+
+  const companyName =
+    registration.company?.name ||
+    profile.companyName ||
+    registration.companyName;
+
+  const {
+    documentCompanyName,
+    validFrom,
+    validUntil,
+    issuingState,
+    issuingSpcb,
+    consentNumber,
+    pollutionCategory,
+  } = getCommonCtoFields(fields);
+
+  const registeredPollutionCategory =
+    profile.pollutionCategory ||
+    profile.category ||
+    profile.industryCategory ||
+    cto.pollutionCategory ||
+    cto.category;
 
   return [
     createCheck({
       id: "document_type",
       label: "Required document type",
       category: "Document",
-      result: checkDocumentType(
-        registration.role,
-        documentType,
-      ),
+      result: checkDocumentType(registration.role, documentType),
       registrationValue: "CTO",
-      documentValue:
-        DOCUMENT_TYPE_LABELS[documentType] ||
-        documentType,
+      documentValue: DOCUMENT_TYPE_LABELS[documentType] || documentType,
       importance: "critical",
     }),
 
@@ -725,10 +779,7 @@ function createIndustryChecks({
       id: "company_name",
       label: "Company / unit name",
       category: "Identity",
-      result: compareNames(
-        companyName,
-        documentCompanyName,
-      ),
+      result: compareNames(companyName, documentCompanyName),
       registrationValue: companyName,
       documentValue: documentCompanyName,
       importance: "critical",
@@ -738,10 +789,7 @@ function createIndustryChecks({
       id: "validity",
       label: "Document validity",
       category: "Validity",
-      result: checkDocumentValidity(
-        validFrom,
-        validUntil,
-      ),
+      result: checkDocumentValidity(validFrom, validUntil),
       registrationValue: null,
       documentValue:
         validFrom || validUntil
@@ -768,26 +816,9 @@ function createIndustryChecks({
       id: "issuing_state",
       label: "Issuing state",
       category: "Regulatory authority",
-      result: compareStates(
-        address.state,
-        issuingState,
-      ),
+      result: compareStates(address.state, issuingState),
       registrationValue: address.state,
       documentValue: issuingState,
-      importance: "critical",
-    }),
-
-    createCheck({
-      id: "pollution_category",
-      label: "Pollution category",
-      category: "Pollution classification",
-      result: comparePollutionCategory(
-        profile.pollutionCategory,
-        pollutionCategory,
-      ),
-      registrationValue:
-        profile.pollutionCategory,
-      documentValue: pollutionCategory,
       importance: "critical",
     }),
 
@@ -795,117 +826,81 @@ function createIndustryChecks({
       id: "consent_number",
       label: "Consent number",
       category: "Regulatory authority",
-      result: checkPresence(
+      result: compareConsentNumber(
+        cto.consentNumber || profile.consentNumber,
         consentNumber,
-        "Consent number",
-        "A consent number was extracted from the CTO and can be used for future cross-checking.",
       ),
-      registrationValue:
-        cto.consentNumber || null,
+      registrationValue: cto.consentNumber || profile.consentNumber || null,
       documentValue: consentNumber,
+      importance: "critical",
+    }),
+
+    createCheck({
+      id: "pollution_category",
+      label: "Pollution category",
+      category: "Industry classification",
+      result: comparePollutionCategory(
+        registeredPollutionCategory,
+        pollutionCategory,
+      ),
+      registrationValue: registeredPollutionCategory || null,
+      documentValue: pollutionCategory || null,
       importance: "normal",
     }),
   ];
 }
 
-function createRecyclerChecks({
-  registration,
-  fields,
-  documentType,
-}) {
+function createRecyclerChecks({ registration, fields, documentType }) {
   const profile = registration.profile || {};
+
   const cto = profile.cto || {};
+
   const address = registration.address || {};
 
   const companyName = registration.company?.name;
 
-  const documentCompanyName = fieldText(
-    fields,
-    [
-      "company_name",
-      "unit_name",
-      "unitName",
-      "applicant_name",
-    ],
-  );
+  const {
+    documentCompanyName,
+    validFrom,
+    validUntil,
+    issuingState,
+    issuingSpcb,
+    consentNumber,
+  } = getCommonCtoFields(fields);
 
-  const validFrom = fieldText(
-    fields,
-    [
-      "valid_from",
-      "validFrom",
-    ],
-  );
+  const authorizedActivity = fieldText(fields, [
+    "authorized_activity_description",
+    "authorizedActivityDescription",
+    "activity_description",
+    "activityDescription",
+    "authorized_activity",
+    "authorizedActivity",
+    "recovery_activity",
+    "recoveryActivity",
+  ]);
 
-  const validUntil = fieldText(
-    fields,
-    [
-      "valid_until",
-      "validUntil",
-      "expiry_date",
-    ],
-  );
-
-  const issuingState = fieldText(
-    fields,
-    [
-      "issuing_state",
-      "issuingState",
-      "state",
-    ],
-  );
-
-  const issuingSpcb = fieldText(
-    fields,
-    [
-      "issuing_spcb",
-      "issuingSpcb",
-      "spcb",
-    ],
-  );
-
-  const consentNumber = fieldText(
-    fields,
-    [
-      "consent_number",
-      "consentNumber",
-      "cto_consent_number",
-      "consent_no",
-    ],
-  );
-
-  const authorizedActivity = fieldText(
-    fields,
-    [
-      "authorized_activity_description",
-      "authorizedActivityDescription",
-      "activity_description",
-      "authorized_activity",
-    ],
-  );
-
-  const hazardousAuthorization = fieldRaw(
-    fields,
-    [
+  const hazardousAuthorization = normalizeBoolean(
+    fieldRaw(fields, [
       "hazardous_waste_authorization_present",
       "hazardousWasteAuthorizationPresent",
       "hazardous_waste_authorization",
-    ],
+    ]),
   );
+
+  const recoveryTechnologies = Array.isArray(profile.recoveryTechnologies)
+    ? profile.recoveryTechnologies
+    : Array.isArray(profile.technologies)
+      ? profile.technologies
+      : [];
 
   return [
     createCheck({
       id: "document_type",
       label: "Required document type",
       category: "Document",
-      result: checkDocumentType(
-        registration.role,
-        documentType,
-      ),
+      result: checkDocumentType(registration.role, documentType),
       registrationValue: "CTO",
-      documentValue:
-        DOCUMENT_TYPE_LABELS[documentType] ||
-        documentType,
+      documentValue: DOCUMENT_TYPE_LABELS[documentType] || documentType,
       importance: "critical",
     }),
 
@@ -913,10 +908,7 @@ function createRecyclerChecks({
       id: "company_name",
       label: "Company / unit name",
       category: "Identity",
-      result: compareNames(
-        companyName,
-        documentCompanyName,
-      ),
+      result: compareNames(companyName, documentCompanyName),
       registrationValue: companyName,
       documentValue: documentCompanyName,
       importance: "critical",
@@ -926,10 +918,7 @@ function createRecyclerChecks({
       id: "validity",
       label: "Document validity",
       category: "Validity",
-      result: checkDocumentValidity(
-        validFrom,
-        validUntil,
-      ),
+      result: checkDocumentValidity(validFrom, validUntil),
       registrationValue: null,
       documentValue:
         validFrom || validUntil
@@ -945,19 +934,18 @@ function createRecyclerChecks({
       result: checkPresence(
         issuingSpcb,
         "Issuing SPCB",
+        "The issuing State Pollution Control Board was identified in the CTO.",
       ),
       registrationValue: null,
       documentValue: issuingSpcb,
+      importance: "normal",
     }),
 
     createCheck({
       id: "issuing_state",
       label: "Issuing state",
       category: "Regulatory authority",
-      result: compareStates(
-        address.state,
-        issuingState,
-      ),
+      result: compareStates(address.state, issuingState),
       registrationValue: address.state,
       documentValue: issuingState,
       importance: "critical",
@@ -967,24 +955,21 @@ function createRecyclerChecks({
       id: "consent_number",
       label: "Consent number",
       category: "Regulatory authority",
-      result: checkPresence(
-        consentNumber,
-        "Consent number",
-      ),
-      registrationValue:
-        cto.consentNumber || null,
+      result: compareConsentNumber(cto.consentNumber, consentNumber),
+      registrationValue: cto.consentNumber || null,
       documentValue: consentNumber,
+      importance: "normal",
     }),
 
     createCheck({
       id: "authorized_activity",
       label: "Authorized recovery / recycling activity",
       category: "Recycler eligibility",
-      result: checkRecyclerActivity(
-        authorizedActivity,
-      ),
+      result: checkRecyclerActivity(authorizedActivity, recoveryTechnologies),
       registrationValue:
-        "Recycling / recovery / treatment activity",
+        recoveryTechnologies.length > 0
+          ? recoveryTechnologies.join(", ")
+          : "Recycling / recovery / treatment activity",
       documentValue: authorizedActivity,
       importance: "critical",
     }),
@@ -993,153 +978,126 @@ function createRecyclerChecks({
       id: "hazardous_authorization",
       label: "Hazardous Waste Authorization",
       category: "Supporting signal",
-      result: hazardousAuthorization === true
-        ? {
-            status: "passed",
-            confidence: 1,
-            reason:
-              "A Hazardous Waste Authorization section was detected. This is a supporting signal and is not required for recycler approval.",
-          }
-        : {
-            status: "review",
-            confidence: 0,
-            reason:
-              "No Hazardous Waste Authorization section was detected. This is not a failure because the authorization is not required for every waste stream.",
-          },
-      registrationValue:
-        "Not universally required",
-      documentValue:
+      result:
         hazardousAuthorization === true
-          ? "Present"
-          : "Not detected",
+          ? {
+              status: "passed",
+              confidence: 1,
+              reason:
+                "A Hazardous Waste Authorization section was detected. This is a supporting signal and is not required for recycler approval.",
+            }
+          : {
+              status: "review",
+              confidence: 0,
+              reason:
+                "No Hazardous Waste Authorization section was detected. This is not a failure because the authorization is not required for every waste stream.",
+            },
+      registrationValue: "Not universally required",
+      documentValue:
+        hazardousAuthorization === true ? "Present" : "Not detected",
       importance: "normal",
     }),
   ];
 }
 
-function createBuyerChecks({
-  registration,
-  fields,
-  documentType,
-}) {
+function createBuyerChecks({ registration, fields, documentType }) {
   const profile = registration.profile || {};
-  const gst = profile.gst || {};
 
-  const legalName = fieldText(
-    fields,
-    [
-      "legal_business_name",
-      "legalBusinessName",
-      "legal_name",
-      "company_name",
-      "trade_name",
-    ],
-  );
+  const address = registration.address || {};
 
-  const gstin = fieldText(
-    fields,
-    [
-      "gstin",
-      "gst_number",
-      "gstNumber",
-      "gst_no",
-    ],
-  );
+  const companyName =
+    registration.company?.name ||
+    profile.companyName ||
+    registration.companyName;
 
-  const registrationStatus = fieldText(
-    fields,
-    [
-      "registration_status",
-      "registrationStatus",
-      "gst_status",
-      "status",
-    ],
-  );
+  const documentCompanyName = fieldText(fields, [
+    "company_name",
+    "companyName",
+    "legal_name",
+    "legalName",
+    "trade_name",
+    "tradeName",
+    "business_name",
+    "businessName",
+  ]);
+
+  const gstNumber = fieldText(fields, [
+    "gst_number",
+    "gstNumber",
+    "gstin",
+    "gst_in",
+    "gst_registration_number",
+  ]);
+
+  const registeredGstNumber =
+    profile.gstNumber ||
+    profile.gstin ||
+    registration.gstNumber ||
+    registration.gstin;
+
+  const documentState = fieldText(fields, [
+    "state",
+    "registered_state",
+    "registeredState",
+    "business_state",
+    "businessState",
+  ]);
 
   return [
     createCheck({
       id: "document_type",
       label: "Required document type",
       category: "Document",
-      result: checkDocumentType(
-        registration.role,
-        documentType,
-      ),
+      result: checkDocumentType(registration.role, documentType),
       registrationValue: "GST Certificate",
-      documentValue:
-        DOCUMENT_TYPE_LABELS[documentType] ||
-        documentType,
+      documentValue: DOCUMENT_TYPE_LABELS[documentType] || documentType,
       importance: "critical",
     }),
 
     createCheck({
-      id: "gstin",
-      label: "GSTIN format",
-      category: "GST identity",
-      result: checkGstin(gstin),
-      registrationValue: gst.gstin || null,
-      documentValue: gstin,
+      id: "company_name",
+      label: "Company / business name",
+      category: "Identity",
+      result: compareNames(companyName, documentCompanyName),
+      registrationValue: companyName,
+      documentValue: documentCompanyName,
       importance: "critical",
     }),
 
     createCheck({
-      id: "legal_business_name",
-      label: "Legal business name",
-      category: "GST identity",
-      result: compareNames(
-        gst.legalBusinessName ||
-          registration.company?.legalName ||
-          registration.company?.name,
-        legalName,
-      ),
-      registrationValue:
-        gst.legalBusinessName ||
-        registration.company?.legalName ||
-        registration.company?.name ||
-        null,
-      documentValue: legalName,
+      id: "gst_number",
+      label: "GST number",
+      category: "Tax registration",
+      result: compareGstNumber(registeredGstNumber, gstNumber),
+      registrationValue: registeredGstNumber || null,
+      documentValue: gstNumber || null,
       importance: "critical",
     }),
 
     createCheck({
-      id: "registration_status",
-      label: "GST registration status",
-      category: "GST status",
-      result: checkActiveRegistration(
-        registrationStatus,
-      ),
-      registrationValue: "Active",
-      documentValue: registrationStatus,
-      importance: "critical",
+      id: "state",
+      label: "Registered business state",
+      category: "Business information",
+      result: compareStates(address.state, documentState),
+      registrationValue: address.state || null,
+      documentValue: documentState || null,
+      importance: "normal",
     }),
   ];
 }
 
-export function getVerificationFields(
-  document,
-) {
-  return (
-    document?.extraction?.fields ||
-    {}
-  );
+export function getVerificationFields(document) {
+  return document?.extraction?.fields || {};
 }
 
-export function buildRegistrationVerification({
-  registration,
-}) {
-  const document =
-    registration?.document || null;
+export function buildRegistrationVerification({ registration }) {
+  const document = registration?.document || null;
 
-  const extraction =
-    document?.extraction || null;
+  const extraction = document?.extraction || null;
 
-  const role =
-    registration?.role || null;
+  const role = registration?.role || null;
 
-  const documentType =
-    document?.type ||
-    extraction?.documentType ||
-    null;
+  const documentType = document?.type || extraction?.documentType || null;
 
   if (!registration || !document) {
     return {
@@ -1160,10 +1118,7 @@ export function buildRegistrationVerification({
     };
   }
 
-  if (
-    extraction?.status !== "completed" ||
-    !extraction?.fields
-  ) {
+  if (extraction?.status !== "completed" || !extraction?.fields) {
     return {
       status: "not_checked",
       strength: "insufficient",
@@ -1182,8 +1137,7 @@ export function buildRegistrationVerification({
     };
   }
 
-  const fields =
-    extraction.fields || {};
+  const fields = extraction.fields || {};
 
   let checks = [];
 
@@ -1207,17 +1161,11 @@ export function buildRegistrationVerification({
     });
   }
 
-  const passed = checks.filter(
-    (check) => check.status === "passed",
-  ).length;
+  const passed = checks.filter((check) => check.status === "passed").length;
 
-  const review = checks.filter(
-    (check) => check.status === "review",
-  ).length;
+  const review = checks.filter((check) => check.status === "review").length;
 
-  const failed = checks.filter(
-    (check) => check.status === "failed",
-  ).length;
+  const failed = checks.filter((check) => check.status === "failed").length;
 
   const notChecked = checks.filter(
     (check) => check.status === "not_checked",
@@ -1225,20 +1173,12 @@ export function buildRegistrationVerification({
 
   const total = checks.length;
 
-  const score =
-    total > 0
-      ? Math.round(
-          (passed / total) * 100,
-        )
-      : 0;
+  const score = total > 0 ? Math.round((passed / total) * 100) : 0;
 
   const criticalIssues = checks.filter(
     (check) =>
       check.status === "failed" ||
-      (
-        check.status === "review" &&
-        check.importance === "critical"
-      ),
+      (check.status === "review" && check.importance === "critical"),
   );
 
   let status = "passed";
@@ -1251,15 +1191,9 @@ export function buildRegistrationVerification({
 
   let strength = "insufficient";
 
-  if (
-    status === "passed" &&
-    score >= 85
-  ) {
+  if (status === "passed" && score >= 85) {
     strength = "strong";
-  } else if (
-    status !== "failed" &&
-    score >= 65
-  ) {
+  } else if (status !== "failed" && score >= 65) {
     strength = "moderate";
   } else if (score > 0) {
     strength = "limited";
@@ -1295,9 +1229,7 @@ export function buildRegistrationVerification({
   };
 }
 
-export function formatVerificationStrength(
-  strength,
-) {
+export function formatVerificationStrength(strength) {
   const labels = {
     strong: "Strong",
     moderate: "Moderate",

@@ -1,3 +1,4 @@
+
 # ai/app/schemas/extraction/cto.py
 
 from datetime import date

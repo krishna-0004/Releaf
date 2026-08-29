@@ -2,10 +2,22 @@
 
 import express from "express";
 import rateLimit from "express-rate-limit";
-import { validate } from "../../middlewares/validate.mjs";
+
 import { requireAuth, requireRole } from "../../middlewares/auth.mjs";
-import { requireRegistrationAuth } from "../../middlewares/registrationAuth.mjs";
 import { csrfProtect } from "../../middlewares/csrf.mjs";
+import { requireRegistrationAuth } from "../../middlewares/registrationAuth.mjs";
+import { validate } from "../../middlewares/validate.mjs";
+import {
+  getDocumentAccessUrl,
+  extractDocument,
+  getUploadSignature,
+} from "../../controllers/document/document.controller.mjs";
+import {
+  createOperationalUploadSignatureHandler,
+  prepareIndustryLabReportHandler,
+  confirmIndustryMeasurementHandler,
+  prepareRecyclerCertificateOfAnalysisHandler,
+} from "../../controllers/document/operationalDocument.controller.mjs";
 import {
   documentUploadSignatureSchema,
   documentExtractionSchema,
@@ -15,17 +27,6 @@ import {
   operationalIndustryMeasurementConfirmSchema,
   operationalRecyclerCertificateOfAnalysisPrepareSchema,
 } from "../../validators/document/document.validator.mjs";
-import {
-  getUploadSignature,
-  getDocumentAccessUrl,
-  extractDocument,
-} from "../../controllers/document/document.controller.mjs";
-import {
-  createOperationalUploadSignatureHandler,
-  prepareIndustryLabReportHandler,
-  confirmIndustryMeasurementHandler,
-  prepareRecyclerCertificateOfAnalysisHandler,
-} from "../../controllers/document/operationalDocument.controller.mjs";
 
 const router = express.Router();
 

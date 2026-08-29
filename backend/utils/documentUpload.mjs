@@ -1,5 +1,4 @@
 // utils/documentUpload.mjs
-
 import crypto from "node:crypto";
 
 export const DOCUMENT_UPLOAD_CONFIG = Object.freeze({
@@ -18,15 +17,24 @@ export function generateUploadToken() {
 }
 
 export function hashUploadToken(token) {
-  if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) {
+  if (
+    typeof token !== "string" ||
+    !/^[a-f0-9]{64}$/.test(token)
+  ) {
     throw new Error("Invalid upload token");
   }
 
-  return crypto.createHash("sha256").update(token, "utf8").digest("hex");
+  return crypto
+    .createHash("sha256")
+    .update(token, "utf8")
+    .digest("hex");
 }
 
 export function generateUploadFolder(uploadToken) {
-  if (typeof uploadToken !== "string" || !/^[a-f0-9]{64}$/.test(uploadToken)) {
+  if (
+    typeof uploadToken !== "string" ||
+    !/^[a-f0-9]{64}$/.test(uploadToken)
+  ) {
     throw new Error("Invalid upload token");
   }
 
@@ -38,11 +46,16 @@ export function getRequiredDocumentType(role) {
     case "industry":
     case "recycler":
       return "cto";
+
     case "buyer":
       return "gst_certificate";
+
     default:
-      throw Object.assign(new Error("Unsupported registration role"), {
-        status: 400,
-      });
+      throw Object.assign(
+        new Error("Unsupported registration role"),
+        {
+          status: 400,
+        },
+      );
   }
 }

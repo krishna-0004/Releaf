@@ -1,16 +1,12 @@
 // services/document/documentAI.service.mjs
 
 import Document from "../../models/document.model.mjs";
-
 import { cloudinary } from "../../configs/cloudinary.mjs";
-
 import {
   DOCUMENT_AI_CONFIG,
   validateDocumentAIConfig,
   createAIRequestId,
-  createAbortSignal,
 } from "../../utils/documentAI.mjs";
-
 import { validateAIExtractionResponse } from "../../validators/document/document.validator.mjs";
 
 const SUPPORTED_DOCUMENT_TYPES = new Set([
@@ -19,6 +15,16 @@ const SUPPORTED_DOCUMENT_TYPES = new Set([
   "lab_report",
   "certificate_of_analysis",
 ]);
+
+const AI_REQUEST_TIMEOUT_MS = Number(
+  process.env.DOCUMENT_AI_TIMEOUT_MS || DOCUMENT_AI_CONFIG.timeoutMs || 120000,
+);
+
+const AI_MAX_RETRIES = Number(process.env.DOCUMENT_AI_MAX_RETRIES || 1);
+
+const AI_RETRY_DELAY_MS = Number(
+  process.env.DOCUMENT_AI_RETRY_DELAY_MS || 1500,
+);
 
 function createError(message, status = 500, code = "AI_SERVICE_ERROR") {
   return Object.assign(new Error(message), {
@@ -43,8 +49,24 @@ function conflict(message) {
   return createError(message, 409, "DOCUMENT_EXTRACTION_CONFLICT");
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 function isSupportedDocumentType(documentType) {
   return SUPPORTED_DOCUMENT_TYPES.has(documentType);
+}
+
+function isTimeoutError(error) {
+  return (
+    error?.name === "AbortError" ||
+    error?.name === "TimeoutError" ||
+    error?.code === "ABORT_ERR"
+  );
+}
+
+function isRetryableStatus(status) {
+  return status === 408 || status === 429 || status >= 500;
 }
 
 function validateDocumentStorage(document) {
@@ -149,13 +171,23 @@ function createAuthenticatedDocumentUrl(publicId) {
     );
   }
 
-  return cloudinary.url(publicId, {
+  const documentUrl = cloudinary.url(publicId, {
     resource_type: "raw",
     type: "authenticated",
     secure: true,
     sign_url: true,
     secure_distribution: "res.cloudinary.com",
   });
+
+  if (typeof documentUrl !== "string" || !documentUrl) {
+    throw createError(
+      "Could not generate authenticated Cloudinary URL",
+      500,
+      "DOCUMENT_URL_GENERATION_FAILED",
+    );
+  }
+
+  return documentUrl;
 }
 
 async function getDocumentForAI({ documentId, documentType, auth }) {
@@ -249,7 +281,7 @@ async function markExtractionProcessing({
       },
     },
     {
-      new: true,
+      returnDocument: "after",
     },
   )
     .select("_id extraction.status extraction.aiRequestId")
@@ -323,6 +355,114 @@ async function failExtractionSafely({ documentId, aiRequestId, reason }) {
   }
 }
 
+async function requestAIExtraction({ aiEndpoint, payload, aiRequestId }) {
+  const maxAttempts = AI_MAX_RETRIES + 1;
+  let lastError;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => {
+      controller.abort(
+        new Error(`AI request timed out after ${AI_REQUEST_TIMEOUT_MS}ms`),
+      );
+    }, AI_REQUEST_TIMEOUT_MS);
+
+    try {
+      const response = await fetch(aiEndpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          [DOCUMENT_AI_CONFIG.authHeader]: DOCUMENT_AI_CONFIG.serviceApiKey,
+          "X-Request-ID": aiRequestId,
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+
+      clearTimeout(timeoutId);
+
+      let body;
+
+      try {
+        body = await response.json();
+      } catch {
+        throw createError(
+          "AI service returned an invalid JSON response",
+          502,
+          "AI_SERVICE_INVALID_RESPONSE",
+        );
+      }
+
+      if (response.ok) {
+        return {
+          response,
+          body,
+        };
+      }
+
+      const errorObject =
+        body?.error && typeof body.error === "object" ? body.error : null;
+      const detail = body?.detail;
+      const responseMessage =
+        errorObject?.message ||
+        (typeof detail === "string" ? detail : detail?.message) ||
+        body?.message ||
+        null;
+      const responseCode =
+        errorObject?.code || detail?.code || body?.code || null;
+
+      if (!isRetryableStatus(response.status) || attempt === maxAttempts) {
+        return {
+          response,
+          body,
+        };
+      }
+
+      await sleep(AI_RETRY_DELAY_MS * attempt);
+    } catch (error) {
+      clearTimeout(timeoutId);
+      lastError = error;
+
+      const isLastAttempt = attempt === maxAttempts;
+
+      if (isTimeoutError(error)) {
+        if (isLastAttempt) {
+          throw createError(
+            `AI extraction timed out after ${AI_REQUEST_TIMEOUT_MS}ms`,
+            504,
+            "AI_SERVICE_TIMEOUT",
+          );
+        }
+
+        await sleep(AI_RETRY_DELAY_MS * attempt);
+        continue;
+      }
+
+      if (error?.status && !isRetryableStatus(error.status)) {
+        throw error;
+      }
+
+      if (isLastAttempt) {
+        throw createError(
+          `Could not connect to AI service: ${
+            error?.message || "Unknown connection error"
+          }`,
+          503,
+          "AI_SERVICE_UNAVAILABLE",
+        );
+      }
+
+      await sleep(AI_RETRY_DELAY_MS * attempt);
+    }
+  }
+
+  throw createError(
+    lastError?.message || "AI extraction failed",
+    503,
+    "AI_SERVICE_UNAVAILABLE",
+  );
+}
+
 export async function extractDocumentWithAI({
   documentId,
   documentType,
@@ -346,87 +486,72 @@ export async function extractDocumentWithAI({
   const backendRequestId = requestId || createAIRequestId();
   const aiRequestId = createAIRequestId();
 
-  const { document, documentUrl } = await getDocumentForAI({
-    documentId,
-    documentType,
-    auth,
-  });
-
-  await markExtractionProcessing({
-    documentId,
-    aiRequestId,
-    backendRequestId,
-  });
-
-  const aiEndpoint = `${DOCUMENT_AI_CONFIG.baseUrl}/api/v1/documents/extract`;
-
-  let response;
+  let document;
+  let documentUrl;
 
   try {
-    response = await fetch(aiEndpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        [DOCUMENT_AI_CONFIG.authHeader]: DOCUMENT_AI_CONFIG.serviceApiKey,
-        "X-Request-ID": aiRequestId,
-      },
-      body: JSON.stringify({
+    const result = await getDocumentForAI({
+      documentId,
+      documentType,
+      auth,
+    });
+
+    document = result.document;
+    documentUrl = result.documentUrl;
+  } catch (error) {
+    throw error;
+  }
+
+  try {
+    await markExtractionProcessing({
+      documentId,
+      aiRequestId,
+      backendRequestId,
+    });
+  } catch (error) {
+    throw error;
+  }
+
+  const aiEndpoint = `${DOCUMENT_AI_CONFIG.baseUrl.replace(
+    /\/$/,
+    "",
+  )}/api/v1/documents/extract`;
+
+  let aiResponse;
+
+  try {
+    aiResponse = await requestAIExtraction({
+      aiEndpoint,
+      aiRequestId,
+      payload: {
         document_id: String(document._id),
         document_type: documentType,
         document_url: documentUrl,
-      }),
-      signal: createAbortSignal(),
+      },
     });
-  } catch (err) {
-    const isTimeout =
-      err?.name === "TimeoutError" || err?.name === "AbortError";
-
-    const errorMessage = err?.message || "Unknown AI service connection error";
-
+  } catch (error) {
     await failExtractionSafely({
       documentId,
       aiRequestId,
-      reason: isTimeout
-        ? "AI extraction timed out"
-        : `Could not connect to AI service: ${errorMessage}`,
+      reason: error?.message || "AI extraction failed",
     });
 
-    if (isTimeout) {
-      throw createError("AI extraction timed out", 504, "AI_SERVICE_TIMEOUT");
-    }
-
-    throw createError(
-      `Could not connect to AI service: ${errorMessage}`,
-      503,
-      "AI_SERVICE_UNAVAILABLE",
-    );
+    throw error;
   }
 
-  let body;
-
-  try {
-    body = await response.json();
-  } catch {
-    await failExtractionSafely({
-      documentId,
-      aiRequestId,
-      reason: "AI service returned an invalid response",
-    });
-
-    throw createError(
-      "AI service returned an invalid response",
-      502,
-      "AI_SERVICE_INVALID_RESPONSE",
-    );
-  }
+  const { response, body } = aiResponse;
 
   if (!response.ok) {
+    const errorObject =
+      body?.error && typeof body.error === "object" ? body.error : null;
     const detail = body?.detail;
-
     const message =
-      typeof detail === "string"
-        ? detail
-        : detail?.message || "AI extraction failed";
+      errorObject?.message ||
+      (typeof detail === "string" ? detail : detail?.message) ||
+      body?.message ||
+      "AI extraction failed";
+    const errorCode =
+      errorObject?.code || detail?.code || body?.code || "AI_EXTRACTION_FAILED";
 
     await failExtractionSafely({
       documentId,
@@ -435,9 +560,9 @@ export async function extractDocumentWithAI({
     });
 
     throw createError(
-      "AI extraction failed",
+      message,
       response.status >= 500 ? 502 : response.status,
-      detail?.code || "AI_EXTRACTION_FAILED",
+      errorCode,
     );
   }
 

@@ -112,14 +112,7 @@ const wasteOfferSchema = new Schema(
     wasteType: {
       type: String,
       required: true,
-      enum: [
-        "distillery",
-        "textile",
-        "dairy",
-        "pharma",
-        "sewage_stp",
-        "other",
-      ],
+      enum: ["distillery", "textile", "dairy", "pharma", "sewage_stp", "other"],
     },
     availableQuantityKgPerDay: {
       type: Number,

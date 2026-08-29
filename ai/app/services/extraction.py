@@ -1,5 +1,5 @@
 # ai/app/services/extraction.py
-
+import json
 import logging
 import math
 import re
@@ -7,28 +7,43 @@ from datetime import datetime
 from typing import Any, Type
 
 from pydantic import BaseModel, ValidationError
+
 from app.core.config import Settings
-from app.providers.nvidia import NVIDIAProvider, NVIDIAProviderError
-from app.schemas.extraction.certificate_of_analysis import CertificateOfAnalysisExtraction
+from app.providers.nvidia import (
+    NVIDIAProvider,
+    NVIDIAProviderError,
+)
+from app.schemas.extraction.certificate_of_analysis import (
+    CertificateOfAnalysisExtraction,
+)
 from app.schemas.extraction.cto import CTOExtraction
 from app.schemas.extraction.gst import GSTExtraction
 from app.schemas.extraction.lab_report import LabReportExtraction
 from app.services.document import DocumentService
-from app.services.pdf import PDFProcessingError, PDFService
-from app.utils.json import JSONExtractionError, parse_model_json
+from app.services.pdf import (
+    PDFProcessingError,
+    PDFService,
+)
+from app.utils.json import (
+    JSONExtractionError,
+    parse_model_json,
+)
 
 
 logger = logging.getLogger(__name__)
 
 
 class ExtractionError(Exception):
+
     def __init__(
         self,
         message: str,
         status_code: int = 502,
         code: str = "DOCUMENT_EXTRACTION_FAILED",
     ) -> None:
+
         super().__init__(message)
+
         self.status_code = status_code
         self.code = code
 
@@ -41,248 +56,1864 @@ SCHEMA_MAP: dict[str, Type[BaseModel]] = {
 }
 
 
-def _is_missing(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
-    if isinstance(value, list):
-        return len(value) == 0
-    if isinstance(value, dict):
-        return len(value) == 0
-    return False
+SYSTEM_PROMPT = """
+You are the ReLeaf document extraction engine.
+
+Extract ONLY information visibly present in the supplied
+document page.
+
+The supplied image represents one page from a document.
+
+Rules:
+
+1. Never invent information.
+2. Never guess missing values.
+3. Use null when information is not reliably visible.
+4. Preserve printed values accurately.
+5. Do not calculate values.
+6. Do not convert units.
+7. Do not perform business approval or legal verification.
+8. Do not add fields outside the requested schema.
+9. Output valid JSON only.
+10. Do not include markdown.
+11. Do not include explanations outside the JSON object.
+""".strip()
 
 
-def _normalize_dates(value: Any) -> Any:
-    if isinstance(value, list):
-        return [_normalize_dates(item) for item in value]
+PROMPT_MAP = {
 
-    if not isinstance(value, dict):
+    "cto": """
+Extract the requested fields from this Consent to Operate.
+
+This image represents one page from a multi-page document.
+
+Extract only information visibly present on this page.
+
+IMPORTANT PAGE RULE:
+
+If this page does not visibly contain a requested field,
+return null for that field.
+
+Do not assume information from another page.
+
+Return ONLY valid JSON using exactly this structure:
+
+{
+    "consent_number": null,
+    "company_name": null,
+    "issue_date": null,
+    "valid_from": null,
+    "valid_until": null,
+    "issuing_spcb": null,
+    "issuing_state": null,
+    "pollution_category": null,
+    "authorized_activity_description": null,
+    "discharge_limit": {
+        "parameter": null,
+        "value": null,
+        "unit": null
+    },
+    "effluent_volume": {
+        "value": null,
+        "unit": null
+    },
+    "hazardous_waste_authorization_present": null,
+    "extraction_notes": null
+}
+
+Rules:
+
+- Extract only clearly visible values.
+- consent_number must be copied exactly as printed.
+- company_name must be copied exactly as printed.
+- discharge_limit.value must contain only the numeric value.
+- effluent_volume.value must contain only the numeric value.
+- Do not calculate values.
+- Do not convert units.
+- Dates should use YYYY-MM-DD when possible.
+- hazardous_waste_authorization_present must be true or false only
+  when visibly supported. Otherwise use null.
+- Use null when unavailable.
+- Output JSON only.
+""".strip(),
+
+    "gst_certificate": """
+Extract the requested fields from this GST certificate.
+
+This image may represent one page of a multi-page document.
+
+Extract only information visibly present on this page.
+
+Return ONLY valid JSON:
+
+{
+    "gstin": null,
+    "legal_business_name": null,
+    "trade_name": null,
+    "registration_date": null,
+    "registration_status": null,
+    "constitution_of_business": null,
+    "principal_place_of_business": null,
+    "state": null,
+    "extraction_notes": null
+}
+
+Rules:
+
+- Extract only clearly visible information.
+- Dates should use YYYY-MM-DD when possible.
+- Use null when unavailable.
+- Do not invent information.
+- Output JSON only.
+""".strip(),
+
+    "lab_report": """
+Extract the requested laboratory values from this laboratory
+report page.
+
+Inspect the laboratory tables carefully.
+
+Return ONLY valid JSON:
+
+{
+    "ammoniacal_n": null,
+    "ammoniacal_n_unit": null,
+    "tkn": null,
+    "tkn_unit": null,
+    "ph": null,
+    "effluent_volume_kld": null,
+    "effluent_volume_unit": null,
+    "sample_date": null,
+    "lab_name": null,
+    "nabl_accredited": null,
+    "nabl_accreditation_number": null,
+    "extraction_notes": null
+}
+
+IMPORTANT MEASUREMENT MATCHING:
+
+ammoniacal_n:
+Match rows such as:
+
+- Ammoniacal Nitrogen
+- Ammoniacal N
+- NH3-N
+- NH4-N
+- Ammonia Nitrogen
+
+tkn:
+Match rows such as:
+
+- TKN
+- Total Kjeldahl Nitrogen
+- Total Kjeldahl N
+- Kjeldahl Nitrogen
+- T.K.N.
+
+IMPORTANT:
+
+Do not confuse:
+
+- Total Nitrogen with TKN
+- Nitrate Nitrogen with TKN
+- Nitrite Nitrogen with TKN
+- Ammoniacal Nitrogen with Total Nitrogen
+
+Rules:
+
+- Read the parameter name first.
+- Then read the corresponding result cell.
+- Then read the corresponding unit cell.
+- Do not use specification limits instead of measured results.
+- Numeric fields must contain numbers only.
+- Extract units exactly as printed.
+- sample_date must be YYYY-MM-DD when possible.
+- nabl_accredited must be true only when NABL
+  accreditation is visibly supported.
+- Use null when information is not visibly present.
+- Never guess, calculate, convert, or infer.
+- Output JSON only.
+""".strip(),
+
+    "certificate_of_analysis": """
+Extract the requested fields from this Certificate of Analysis.
+
+This image may represent one page of a multi-page document.
+
+Extract only information visibly present on this page.
+
+Return ONLY valid JSON using exactly this structure:
+
+{
+    "certificate_number": null,
+    "issue_date": null,
+    "manufacturer_name": null,
+    "product_name": null,
+    "batch_number": null,
+    "quantity": null,
+    "quantity_unit": null,
+    "parameters": [],
+    "conclusion": null,
+    "extraction_notes": null
+}
+
+Each parameter MUST use exactly:
+
+{
+    "parameter": "",
+    "value": null,
+    "text_value": null,
+    "unit": null,
+    "specification": null
+}
+
+Important rules:
+
+- Extract only visibly present values.
+- Do not calculate.
+- Do not convert units.
+- Do not invent values.
+- Preserve original measurement text in text_value.
+- Extract numeric value separately when possible.
+- Use null when unavailable.
+- Output JSON only.
+""".strip(),
+}
+
+
+LAB_REPORT_RECOVERY_PROMPT = """
+This is a targeted laboratory measurement recovery task.
+
+Re-inspect this laboratory report page.
+
+Focus ONLY on the laboratory results table.
+
+You must carefully identify the parameter row and then read
+the corresponding RESULT / OBSERVED VALUE / TEST RESULT cell.
+
+Do NOT read:
+
+- permissible limits
+- standards
+- specification values
+- reference ranges
+- remarks
+- method numbers
+
+Return ONLY this JSON:
+
+{
+    "ammoniacal_n": null,
+    "ammoniacal_n_unit": null,
+    "tkn": null,
+    "tkn_unit": null,
+    "ph": null,
+    "effluent_volume_kld": null,
+    "effluent_volume_unit": null,
+    "sample_date": null,
+    "lab_name": null,
+    "nabl_accredited": null,
+    "nabl_accreditation_number": null,
+    "extraction_notes": null
+}
+
+Parameter matching:
+
+For ammoniacal_n search for:
+
+- Ammoniacal Nitrogen
+- Ammoniacal N
+- Ammonia Nitrogen
+- NH3-N
+- NH4-N
+
+For tkn search for:
+
+- TKN
+- Total Kjeldahl Nitrogen
+- Total Kjeldahl N
+- Kjeldahl Nitrogen
+- T.K.N.
+
+For each matched parameter:
+
+1. Find the exact row.
+2. Read the measured result.
+3. Read the unit from the same row.
+4. Return the numeric measured value.
+5. Do not return the permissible limit.
+
+Do NOT confuse:
+
+- TKN with Total Nitrogen.
+- TKN with Nitrate Nitrogen.
+- TKN with Nitrite Nitrogen.
+- Ammoniacal Nitrogen with Total Nitrogen.
+
+Use null only if the requested value is genuinely not visible.
+
+Output JSON only.
+""".strip()
+
+
+LAB_REPORT_TKN_PROMPT = """
+Re-inspect this laboratory report page.
+
+This is a SINGLE FIELD extraction task.
+
+Find ONLY the laboratory parameter:
+
+TKN
+
+Also search for these equivalent printed names:
+
+- Total Kjeldahl Nitrogen
+- Total Kjeldahl N
+- Kjeldahl Nitrogen
+- T.K.N.
+
+IMPORTANT:
+
+Find the exact table row for this parameter.
+
+Then read ONLY the measured laboratory RESULT.
+
+Do not use:
+
+- permissible limit
+- standard value
+- specification
+- reference range
+- test method number
+
+Return ONLY:
+
+{
+    "tkn": null,
+    "tkn_unit": null
+}
+
+Rules:
+
+- tkn must contain only the numeric result.
+- tkn_unit must contain the unit printed in the same row.
+- If the parameter is not visibly present, return null.
+- Never calculate.
+- Never infer TKN from Total Nitrogen.
+- Output JSON only.
+""".strip()
+
+
+LAB_REPORT_AMMONIACAL_N_PROMPT = """
+Re-inspect this laboratory report page.
+
+This is a SINGLE FIELD extraction task.
+
+Find ONLY the laboratory parameter:
+
+Ammoniacal Nitrogen
+
+Also search for:
+
+- Ammoniacal N
+- Ammonia Nitrogen
+- NH3-N
+- NH4-N
+- Ammonia as Nitrogen
+
+IMPORTANT:
+
+Find the exact parameter row.
+
+Then read ONLY the measured laboratory RESULT.
+
+Do not use:
+
+- permissible limit
+- specification
+- standard
+- reference range
+- method number
+
+Return ONLY:
+
+{
+    "ammoniacal_n": null,
+    "ammoniacal_n_unit": null
+}
+
+Rules:
+
+- ammoniacal_n must contain only the numeric
+  measured value.
+- ammoniacal_n_unit must contain the unit
+  printed in the same row.
+- Never calculate.
+- Never infer.
+- Output JSON only.
+""".strip()
+
+
+def _normalize_date_value(
+    value: Any,
+) -> Any:
+
+    if not isinstance(value, str):
         return value
 
-    normalized: dict[str, Any] = {}
+    text = value.strip()
 
-    for key, item in value.items():
-        if item is None:
-            normalized[key] = None
-            continue
-
-        if (
-            isinstance(item, str)
-            and (
-                key.endswith("_date")
-                or key in {
-                    "report_date",
-                    "sample_collection_date",
-                    "sample_date",
-                    "issue_date",
-                    "registration_date",
-                }
-            )
-        ):
-            normalized[key] = _normalize_date_value(item)
-            continue
-
-        normalized[key] = _normalize_dates(item)
-
-    return normalized
-
-
-def _normalize_date_value(value: str) -> str | None:
-    value = value.strip()
-
-    if not value:
+    if not text:
         return None
 
-    date_formats = (
-        "%Y-%m-%d",
-        "%d-%m-%Y",
-        "%d/%m/%Y",
-        "%d.%m.%Y",
+    if re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}",
+        text,
+    ):
+        return text
+
+    date_only = re.sub(
+        r"\s+(?:at\s+)?\d{1,2}:\d{2}"
+        r"(?:\s*(?:AM|PM|am|pm))?"
+        r"(?:\s*(?:IST|UTC))?"
+        r".*$",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    ).strip()
+
+    if "T" in date_only:
+
+        date_only = (
+            date_only
+            .split("T", 1)[0]
+            .strip()
+        )
+
+    formats = (
+        "%Y.%m.%d",
         "%Y/%m/%d",
+        "%Y-%m-%d",
+        "%d/%m/%Y",
+        "%d-%m-%Y",
+        "%d.%m.%Y",
+        "%d/%m/%y",
+        "%d-%m-%y",
+        "%d.%m.%y",
         "%d %b %Y",
         "%d %B %Y",
         "%b %d, %Y",
         "%B %d, %Y",
     )
 
-    for date_format in date_formats:
+    for date_format in formats:
+
         try:
-            return datetime.strptime(
-                value,
+
+            parsed = datetime.strptime(
+                date_only,
                 date_format,
-            ).date().isoformat()
+            )
+
+            return parsed.strftime(
+                "%Y-%m-%d"
+            )
+
         except ValueError:
             continue
 
-    try:
-        return datetime.fromisoformat(
-            value.replace("Z", "+00:00"),
-        ).date().isoformat()
-    except ValueError:
-        return value
+    return value
 
 
-def _normalize_cto_numeric_fields(
-    value: dict[str, Any],
-) -> dict[str, Any]:
-    numeric_keys = {
-        "value",
-        "min",
-        "max",
-        "quantity",
-        "effluent_volume",
-    }
+def _normalize_dates(
+    value: Any,
+) -> Any:
 
-    def normalize(item: Any) -> Any:
-        if isinstance(item, list):
-            return [normalize(child) for child in item]
+    if isinstance(value, dict):
 
-        if not isinstance(item, dict):
-            return item
+        return {
+            key: _normalize_dates(item)
+            for key, item in value.items()
+        }
 
-        result: dict[str, Any] = {}
+    if isinstance(value, list):
 
-        for key, child in item.items():
-            if key in numeric_keys and isinstance(child, str):
-                result[key] = _parse_numeric_value(child)
-            else:
-                result[key] = normalize(child)
+        return [
+            _normalize_dates(item)
+            for item in value
+        ]
 
-        return result
+    if isinstance(value, str):
 
-    return normalize(value)
+        return _normalize_date_value(
+            value
+        )
+
+    return value
 
 
-def _parse_numeric_value(value: str) -> float | None:
-    cleaned = value.strip()
+def _normalize_numeric_value(
+    value: Any,
+) -> Any:
 
-    if not cleaned:
+    if value is None:
         return None
 
-    cleaned = cleaned.replace(",", "")
+    if isinstance(value, bool):
+        return None
 
-    match = re.fullmatch(
+    if isinstance(value, int):
+        return value
+
+    if isinstance(value, float):
+
+        return (
+            value
+            if math.isfinite(value)
+            else None
+        )
+
+    if not isinstance(value, str):
+        return None
+
+    text = value.strip()
+
+    if not text:
+        return None
+
+    normalized = (
+        text
+        .replace(",", "")
+    )
+
+    if not re.fullmatch(
         r"[-+]?(?:\d+(?:\.\d+)?|\.\d+)",
-        cleaned,
+        normalized,
+    ):
+        return None
+
+    try:
+
+        number = float(
+            normalized
+        )
+
+    except ValueError:
+        return None
+
+    if not math.isfinite(number):
+        return None
+
+    return number
+
+
+def _extract_numeric_from_text(
+    value: Any,
+) -> Any:
+
+    direct_number = (
+        _normalize_numeric_value(
+            value
+        )
+    )
+
+    if direct_number is not None:
+        return direct_number
+
+    if not isinstance(value, str):
+        return None
+
+    text = value.strip()
+
+    if not text:
+        return None
+
+    normalized = (
+        text
+        .replace(",", "")
+    )
+
+    match = re.search(
+        r"[-+]?(?:\d+(?:\.\d+)?|\.\d+)",
+        normalized,
     )
 
     if not match:
+        return None
+
+    try:
+
+        number = float(
+            match.group(0)
+        )
+
+    except ValueError:
+        return None
+
+    if not math.isfinite(number):
+        return None
+
+    return number
+
+
+def _normalize_boolean(
+    value: Any,
+) -> bool | None:
+
+    if value is None:
+        return None
+
+    if isinstance(value, bool):
         return value
 
-    parsed = float(cleaned)
+    if isinstance(value, int):
 
-    if not math.isfinite(parsed):
+        if value == 1:
+            return True
+
+        if value == 0:
+            return False
+
+        return None
+
+    if isinstance(value, float):
+
+        if value == 1:
+            return True
+
+        if value == 0:
+            return False
+
+        return None
+
+    if not isinstance(value, str):
+        return None
+
+    text = (
+        value
+        .strip()
+        .lower()
+    )
+
+    if not text:
+        return None
+
+    true_values = {
+        "true",
+        "yes",
+        "y",
+        "1",
+        "present",
+        "authorized",
+        "available",
+    }
+
+    false_values = {
+        "false",
+        "no",
+        "n",
+        "0",
+        "absent",
+        "not present",
+        "not authorized",
+        "unavailable",
+    }
+
+    if text in true_values:
+        return True
+
+    if text in false_values:
+        return False
+
+    return None
+
+
+def _normalize_nabl_accredited(
+    value: Any,
+) -> bool | None:
+
+    if value is None:
+        return None
+
+    if isinstance(value, bool):
         return value
 
-    return parsed
+    if isinstance(value, (int, float)):
+
+        if value == 1:
+            return True
+
+        if value == 0:
+            return False
+
+        return None
+
+    if not isinstance(value, str):
+        return None
+
+    text = (
+        value
+        .strip()
+        .lower()
+    )
+
+    if not text:
+        return None
+
+    true_values = {
+        "true",
+        "yes",
+        "y",
+        "1",
+        "nabl accredited",
+        "nabl-accredited",
+        "nabl approved",
+        "nabl recognised",
+        "nabl recognized",
+        "accredited by nabl",
+        "nabl accreditation",
+    }
+
+    false_values = {
+        "false",
+        "no",
+        "n",
+        "0",
+        "not nabl accredited",
+        "not accredited by nabl",
+        "non nabl",
+        "non-nabl",
+        "not nabl",
+        "nabl not accredited",
+        "not accredited",
+    }
+
+    if text in true_values:
+        return True
+
+    if text in false_values:
+        return False
+
+    if (
+        "not nabl" in text
+        or "non nabl" in text
+        or "non-nabl" in text
+        or "not accredited" in text
+    ):
+        return False
+
+    if (
+        "nabl" in text
+        and (
+            "accredited" in text
+            or "approved" in text
+            or "recognized" in text
+            or "recognised" in text
+        )
+    ):
+        return True
+
+    return None
+
+
+def _normalize_coa_fields(
+    value: Any,
+) -> Any:
+
+    if not isinstance(value, dict):
+        return value
+
+    normalized = dict(value)
+
+    if "quantity" in normalized:
+
+        normalized["quantity"] = (
+            _extract_numeric_from_text(
+                normalized.get("quantity")
+            )
+        )
+
+    parameters = normalized.get(
+        "parameters"
+    )
+
+    if isinstance(parameters, list):
+
+        normalized_parameters: list[Any] = []
+
+        for item in parameters:
+
+            if not isinstance(item, dict):
+
+                normalized_parameters.append(
+                    item
+                )
+
+                continue
+
+            normalized_item = dict(item)
+
+            original_value = (
+                normalized_item.get("value")
+            )
+
+            original_text_value = (
+                normalized_item.get(
+                    "text_value"
+                )
+            )
+
+            if (
+                original_text_value is None
+                and isinstance(
+                    original_value,
+                    str,
+                )
+                and original_value.strip()
+            ):
+
+                normalized_item[
+                    "text_value"
+                ] = (
+                    original_value.strip()
+                )
+
+                original_text_value = (
+                    original_value.strip()
+                )
+
+            numeric_value = (
+                _extract_numeric_from_text(
+                    original_value
+                )
+            )
+
+            if (
+                numeric_value is None
+                and original_text_value
+                is not None
+            ):
+
+                numeric_value = (
+                    _extract_numeric_from_text(
+                        original_text_value
+                    )
+                )
+
+            normalized_item[
+                "value"
+            ] = numeric_value
+
+            normalized_parameters.append(
+                normalized_item
+            )
+
+        normalized[
+            "parameters"
+        ] = normalized_parameters
+
+    return normalized
+
+
+def _normalize_cto_numeric_fields(
+    value: Any,
+) -> Any:
+
+    if not isinstance(value, dict):
+        return value
+
+    normalized = dict(value)
+
+    for field_name in (
+        "discharge_limit",
+        "effluent_volume",
+    ):
+
+        nested = normalized.get(
+            field_name
+        )
+
+        if isinstance(nested, dict):
+
+            normalized_nested = dict(
+                nested
+            )
+
+            if "value" in normalized_nested:
+
+                normalized_nested[
+                    "value"
+                ] = (
+                    _extract_numeric_from_text(
+                        normalized_nested[
+                            "value"
+                        ]
+                    )
+                )
+
+            normalized[
+                field_name
+            ] = normalized_nested
+
+    if (
+        "hazardous_waste_authorization_present"
+        in normalized
+    ):
+
+        normalized[
+            "hazardous_waste_authorization_present"
+        ] = _normalize_boolean(
+            normalized.get(
+                "hazardous_waste_authorization_present"
+            )
+        )
+
+    return normalized
+
+
+def _normalize_lab_report_numeric_fields(
+    value: Any,
+) -> Any:
+
+    if not isinstance(value, dict):
+        return value
+
+    normalized = dict(value)
+
+    for field_name in (
+        "ammoniacal_n",
+        "tkn",
+        "ph",
+        "effluent_volume_kld",
+    ):
+
+        if field_name in normalized:
+
+            normalized[
+                field_name
+            ] = (
+                _extract_numeric_from_text(
+                    normalized.get(
+                        field_name
+                    )
+                )
+            )
+
+    if "nabl_accredited" in normalized:
+
+        normalized[
+            "nabl_accredited"
+        ] = (
+            _normalize_nabl_accredited(
+                normalized.get(
+                    "nabl_accredited"
+                )
+            )
+        )
+
+    return normalized
+
+
+def _is_missing(
+    value: Any,
+) -> bool:
+
+    return (
+        value is None
+        or value == ""
+        or value == []
+        or value == {}
+    )
+
+
+def _has_meaningful_nested_value(
+    value: Any,
+) -> bool:
+
+    if not isinstance(value, dict):
+        return False
+
+    return any(
+        not _is_missing(item)
+        for item in value.values()
+    )
+
+
+def _cto_is_sufficient(
+    value: dict[str, Any],
+) -> bool:
+    """
+    Determine whether the currently merged CTO result
+    already contains enough information to stop processing
+    additional pages.
+
+    We intentionally do not require every field because
+    CTO information can vary between authorities.
+    """
+
+    important_scalar_fields = (
+        "consent_number",
+        "company_name",
+        "issue_date",
+        "valid_from",
+        "valid_until",
+        "issuing_spcb",
+        "pollution_category",
+        "authorized_activity_description",
+    )
+
+    scalar_count = sum(
+        1
+        for field_name in important_scalar_fields
+        if not _is_missing(
+            value.get(field_name)
+        )
+    )
+
+    nested_count = sum(
+        1
+        for field_name in (
+            "discharge_limit",
+            "effluent_volume",
+        )
+        if _has_meaningful_nested_value(
+            value.get(field_name)
+        )
+    )
+
+    consent_present = not _is_missing(
+        value.get("consent_number")
+    )
+
+    company_present = not _is_missing(
+        value.get("company_name")
+    )
+
+    validity_present = (
+        not _is_missing(
+            value.get("valid_from")
+        )
+        and not _is_missing(
+            value.get("valid_until")
+        )
+    )
+
+    # Strong CTO identification.
+    if (
+        consent_present
+        and company_present
+        and validity_present
+        and scalar_count >= 6
+    ):
+        return True
+
+    # Alternative sufficient information when document
+    # does not contain both validity dates.
+    if (
+        consent_present
+        and company_present
+        and scalar_count >= 7
+    ):
+        return True
+
+    # Broad completeness fallback.
+    if (
+        scalar_count >= 7
+        and nested_count >= 1
+    ):
+        return True
+
+    return False
+
+
+def _lab_report_needs_recovery(
+    value: dict[str, Any],
+) -> bool:
+
+    important_fields = (
+        "ammoniacal_n",
+        "tkn",
+        "ph",
+        "effluent_volume_kld",
+    )
+
+    return any(
+        _is_missing(
+            value.get(
+                field_name
+            )
+        )
+        for field_name in important_fields
+    )
+
+
+def _merge_non_missing_values(
+    primary: dict[str, Any],
+    recovery: dict[str, Any],
+) -> dict[str, Any]:
+
+    merged = dict(primary)
+
+    for key, value in recovery.items():
+
+        if (
+            _is_missing(
+                merged.get(key)
+            )
+            and not _is_missing(value)
+        ):
+
+            merged[key] = value
+
+    return merged
+
+
+def _deduplicate_list(
+    values: list[Any],
+) -> list[Any]:
+
+    result: list[Any] = []
+
+    seen: set[str] = set()
+
+    for value in values:
+
+        try:
+
+            fingerprint = json.dumps(
+                value,
+                sort_keys=True,
+                separators=(
+                    ",",
+                    ":",
+                ),
+                ensure_ascii=False,
+                default=str,
+            )
+
+        except (
+            TypeError,
+            ValueError,
+        ):
+
+            fingerprint = repr(
+                value
+            )
+
+        if fingerprint in seen:
+            continue
+
+        seen.add(
+            fingerprint
+        )
+
+        result.append(
+            value
+        )
+
+    return result
 
 
 class ExtractionService:
+
     def __init__(
         self,
         settings: Settings,
         provider: NVIDIAProvider | None = None,
     ) -> None:
+
         self.settings = settings
-        self.pdf_service = PDFService(settings)
 
-        if provider is None:
-            self.provider = NVIDIAProvider(settings)
-            self._owns_provider = True
-        else:
-            self.provider = provider
-            self._owns_provider = False
+        self.pdf_service = PDFService(
+            settings
+        )
 
-    @staticmethod
-    def _build_system_prompt(
-        document_type: str,
+        self.provider = (
+            provider
+            or NVIDIAProvider(
+                settings
+            )
+        )
+
+        self._owns_provider = (
+            provider is None
+        )
+
+
+    async def _extract_single_image_requests(
+        self,
+        *,
+        model: str,
+        images: list[bytes],
+        system_prompt: str,
+        user_prompt: str,
+        json_schema: dict[str, Any],
+        document_id: str,
+        task_name: str,
+    ) -> list[dict[str, Any]]:
+
+        results: list[
+            dict[str, Any]
+        ] = []
+
+        for page_index, image in enumerate(
+            images,
+            start=1,
+        ):
+
+            logger.info(
+                "%s_PAGE_START "
+                "document=%s model=%s page=%d/%d",
+                task_name,
+                document_id,
+                model,
+                page_index,
+                len(images),
+            )
+
+            try:
+
+                raw = (
+                    await self.provider.extract(
+                        model=model,
+                        images=[image],
+                        system_prompt=system_prompt,
+                        user_prompt=user_prompt,
+                        json_schema=json_schema,
+                    )
+                )
+
+                logger.info(
+                    "%s_PAGE_RAW "
+                    "document=%s model=%s page=%d raw=%s",
+                    task_name,
+                    document_id,
+                    model,
+                    page_index,
+                    raw,
+                )
+
+                parsed = parse_model_json(
+                    raw
+                )
+
+                if isinstance(
+                    parsed,
+                    dict,
+                ):
+
+                    results.append(
+                        parsed
+                    )
+
+            except (
+                NVIDIAProviderError,
+                JSONExtractionError,
+            ) as exc:
+
+                logger.warning(
+                    "%s_PAGE_FAILED "
+                    "document=%s model=%s page=%d error=%s",
+                    task_name,
+                    document_id,
+                    model,
+                    page_index,
+                    str(exc),
+                )
+
+        return results
+
+
+    async def _run_targeted_lab_recovery(
+        self,
+        *,
+        model: str,
+        images: list[bytes],
+        document_id: str,
+        current_result: dict[str, Any],
+    ) -> dict[str, Any]:
+
+        recovered = dict(
+            current_result
+        )
+
+        if _is_missing(
+            recovered.get("tkn")
+        ):
+
+            logger.warning(
+                "TKN_TARGETED_RECOVERY_STARTED "
+                "document=%s model=%s",
+                document_id,
+                model,
+            )
+
+            try:
+
+                tkn_schema = {
+                    "type": "object",
+                    "properties": {
+                        "tkn": {
+                            "type": [
+                                "number",
+                                "string",
+                                "null",
+                            ]
+                        },
+                        "tkn_unit": {
+                            "type": [
+                                "string",
+                                "null",
+                            ]
+                        },
+                    },
+                    "required": [
+                        "tkn",
+                        "tkn_unit",
+                    ],
+                }
+
+                for page_index, image in enumerate(
+                    images,
+                    start=1,
+                ):
+
+                    raw = (
+                        await self.provider.extract(
+                            model=model,
+                            images=[image],
+                            system_prompt=SYSTEM_PROMPT,
+                            user_prompt=(
+                                LAB_REPORT_TKN_PROMPT
+                            ),
+                            json_schema=tkn_schema,
+                        )
+                    )
+
+                    logger.info(
+                        "TKN_TARGETED_RECOVERY_RAW "
+                        "document=%s model=%s "
+                        "page=%d raw=%s",
+                        document_id,
+                        model,
+                        page_index,
+                        raw,
+                    )
+
+                    parsed = parse_model_json(
+                        raw
+                    )
+
+                    if (
+                        isinstance(
+                            parsed,
+                            dict,
+                        )
+                        and not _is_missing(
+                            parsed.get("tkn")
+                        )
+                    ):
+
+                        recovered = (
+                            _merge_non_missing_values(
+                                recovered,
+                                parsed,
+                            )
+                        )
+
+                        logger.info(
+                            "TKN_TARGETED_RECOVERY_FOUND "
+                            "document=%s model=%s "
+                            "page=%d result=%s",
+                            document_id,
+                            model,
+                            page_index,
+                            recovered,
+                        )
+
+                        break
+
+            except (
+                NVIDIAProviderError,
+                JSONExtractionError,
+            ) as exc:
+
+                logger.warning(
+                    "TKN_TARGETED_RECOVERY_FAILED "
+                    "document=%s error=%s",
+                    document_id,
+                    str(exc),
+                )
+
+        if _is_missing(
+            recovered.get("ammoniacal_n")
+        ):
+
+            logger.warning(
+                "AMMONIACAL_N_TARGETED_RECOVERY_STARTED "
+                "document=%s model=%s",
+                document_id,
+                model,
+            )
+
+            try:
+
+                ammoniacal_schema = {
+                    "type": "object",
+                    "properties": {
+                        "ammoniacal_n": {
+                            "type": [
+                                "number",
+                                "string",
+                                "null",
+                            ]
+                        },
+                        "ammoniacal_n_unit": {
+                            "type": [
+                                "string",
+                                "null",
+                            ]
+                        },
+                    },
+                    "required": [
+                        "ammoniacal_n",
+                        "ammoniacal_n_unit",
+                    ],
+                }
+
+                for page_index, image in enumerate(
+                    images,
+                    start=1,
+                ):
+
+                    raw = (
+                        await self.provider.extract(
+                            model=model,
+                            images=[image],
+                            system_prompt=SYSTEM_PROMPT,
+                            user_prompt=(
+                                LAB_REPORT_AMMONIACAL_N_PROMPT
+                            ),
+                            json_schema=ammoniacal_schema,
+                        )
+                    )
+
+                    logger.info(
+                        "AMMONIACAL_N_TARGETED_RECOVERY_RAW "
+                        "document=%s model=%s "
+                        "page=%d raw=%s",
+                        document_id,
+                        model,
+                        page_index,
+                        raw,
+                    )
+
+                    parsed = parse_model_json(
+                        raw
+                    )
+
+                    if (
+                        isinstance(
+                            parsed,
+                            dict,
+                        )
+                        and not _is_missing(
+                            parsed.get(
+                                "ammoniacal_n"
+                            )
+                        )
+                    ):
+
+                        recovered = (
+                            _merge_non_missing_values(
+                                recovered,
+                                parsed,
+                            )
+                        )
+
+                        logger.info(
+                            "AMMONIACAL_N_TARGETED_RECOVERY_FOUND "
+                            "document=%s model=%s "
+                            "page=%d result=%s",
+                            document_id,
+                            model,
+                            page_index,
+                            recovered,
+                        )
+
+                        break
+
+            except (
+                NVIDIAProviderError,
+                JSONExtractionError,
+            ) as exc:
+
+                logger.warning(
+                    "AMMONIACAL_N_TARGETED_RECOVERY_FAILED "
+                    "document=%s error=%s",
+                    document_id,
+                    str(exc),
+                )
+
+        return recovered
+
+
+    async def _extract_with_model(
+        self,
+        *,
+        model: str,
+        images: list[bytes],
         schema: Type[BaseModel],
-    ) -> str:
-        schema_json = schema.model_json_schema()
+        prompt: str,
+        document_type: str,
+        document_id: str,
+    ) -> dict[str, Any]:
 
-        base_rules = """
-You are a document extraction system.
+        # NVIDIA Vision models used by ReLeaf
+        # currently process one page image per request.
+        pages_per_request = 1
 
-Extract only information that is explicitly visible in the provided document.
+        batches = [
+            images[
+                index:index + pages_per_request
+            ]
+            for index in range(
+                0,
+                len(images),
+                pages_per_request,
+            )
+        ]
 
-Do not guess.
-Do not infer missing values.
-Do not calculate values unless the document explicitly provides the final value.
-Do not use outside knowledge.
-Do not treat likely information as certain.
-If a value cannot be determined reliably, return null.
+        if (
+            len(batches)
+            > self.settings.pdf_max_ai_requests
+        ):
 
-Return only valid JSON.
-The JSON must match the provided schema exactly.
-Do not include markdown.
-Do not include explanations outside the JSON.
-"""
+            raise ExtractionError(
+                "Document requires too many AI requests.",
+                status_code=413,
+                code="DOCUMENT_TOO_LARGE",
+            )
+
+        json_schema = (
+            schema.model_json_schema()
+        )
+
+        extracted_results: list[
+            dict[str, Any]
+        ] = []
+
+        merged_so_far: dict[
+            str,
+            Any,
+        ] = {}
+
+        for batch_index, batch_images in enumerate(
+            batches,
+            start=1,
+        ):
+
+            logger.info(
+                "AI_BATCH_START "
+                "document=%s model=%s "
+                "batch=%d/%d pages=%d",
+                document_id,
+                model,
+                batch_index,
+                len(batches),
+                len(batch_images),
+            )
+
+            try:
+
+                raw_result = (
+                    await self.provider.extract(
+                        model=model,
+                        images=batch_images,
+                        system_prompt=SYSTEM_PROMPT,
+                        user_prompt=prompt,
+                        json_schema=json_schema,
+                    )
+                )
+
+                logger.info(
+                    "AI_RAW_RESULT "
+                    "document=%s model=%s "
+                    "batch=%d/%d raw=%s",
+                    document_id,
+                    model,
+                    batch_index,
+                    len(batches),
+                    raw_result,
+                )
+
+                parsed = parse_model_json(
+                    raw_result
+                )
+
+                logger.info(
+                    "AI_PARSED_RESULT "
+                    "document=%s model=%s "
+                    "batch=%d/%d parsed=%s",
+                    document_id,
+                    model,
+                    batch_index,
+                    len(batches),
+                    parsed,
+                )
+
+            except (
+                NVIDIAProviderError,
+                JSONExtractionError,
+            ) as exc:
+
+                logger.warning(
+                    "AI_BATCH_FAILED "
+                    "document=%s model=%s "
+                    "batch=%d/%d error=%s",
+                    document_id,
+                    model,
+                    batch_index,
+                    len(batches),
+                    str(exc),
+                )
+
+                raise ExtractionError(
+                    "AI extraction failed.",
+                    status_code=502,
+                    code="AI_EXTRACTION_FAILED",
+                ) from exc
+
+            if not isinstance(
+                parsed,
+                dict,
+            ):
+
+                raise ExtractionError(
+                    "AI response root must be an object.",
+                    status_code=502,
+                    code="AI_INVALID_RESPONSE",
+                )
+
+            extracted_results.append(
+                parsed
+            )
+
+            # Merge immediately so we can make
+            # document-specific early-stop decisions.
+            merged_so_far = (
+                self._merge_extraction_results(
+                    extracted_results
+                )
+            )
+
+            # CTO EARLY STOP
+            #
+            # Many CTO documents place the important
+            # certificate identity and validity information
+            # on the first page. Once enough information has
+            # been reliably extracted, avoid unnecessary
+            # requests for remaining pages.
+            if (
+                document_type == "cto"
+                and _cto_is_sufficient(
+                    merged_so_far
+                )
+            ):
+
+                logger.info(
+                    "CTO_EARLY_STOP "
+                    "document=%s model=%s "
+                    "after_page=%d/%d result=%s",
+                    document_id,
+                    model,
+                    batch_index,
+                    len(batches),
+                    merged_so_far,
+                )
+
+                break
+
+        merged = (
+            self._merge_extraction_results(
+                extracted_results
+            )
+        )
+
+        logger.info(
+            "AI_MERGED_RESULT "
+            "document=%s model=%s result=%s",
+            document_id,
+            model,
+            merged,
+        )
+
+        # ---------------------------------------------
+        # GENERAL LAB REPORT RECOVERY
+        # ---------------------------------------------
+
+        if (
+            document_type == "lab_report"
+            and _lab_report_needs_recovery(
+                merged
+            )
+        ):
+
+            logger.warning(
+                "LAB_REPORT_RECOVERY_STARTED "
+                "document=%s model=%s",
+                document_id,
+                model,
+            )
+
+            try:
+
+                recovery_results = (
+                    await self._extract_single_image_requests(
+                        model=model,
+                        images=images,
+                        system_prompt=SYSTEM_PROMPT,
+                        user_prompt=(
+                            LAB_REPORT_RECOVERY_PROMPT
+                        ),
+                        json_schema=json_schema,
+                        document_id=document_id,
+                        task_name=(
+                            "LAB_REPORT_RECOVERY"
+                        ),
+                    )
+                )
+
+                if recovery_results:
+
+                    recovery_merged = (
+                        self._merge_extraction_results(
+                            recovery_results
+                        )
+                    )
+
+                    merged = (
+                        _merge_non_missing_values(
+                            merged,
+                            recovery_merged,
+                        )
+                    )
+
+                    logger.info(
+                        "LAB_REPORT_RECOVERY_MERGED "
+                        "document=%s model=%s result=%s",
+                        document_id,
+                        model,
+                        merged,
+                    )
+
+            except (
+                NVIDIAProviderError,
+                JSONExtractionError,
+            ) as exc:
+
+                logger.warning(
+                    "LAB_REPORT_RECOVERY_FAILED "
+                    "document=%s error=%s",
+                    document_id,
+                    str(exc),
+                )
+
+        # ---------------------------------------------
+        # SINGLE FIELD LAB RECOVERY
+        # ---------------------------------------------
 
         if document_type == "lab_report":
-            return f"""
-{base_rules}
 
-This is an environmental or industrial laboratory report.
+            merged = (
+                await self._run_targeted_lab_recovery(
+                    model=model,
+                    images=images,
+                    document_id=document_id,
+                    current_result=merged,
+                )
+            )
 
-Populate the generic document fields from the report.
+        # ---------------------------------------------
+        # NORMALIZATION
+        # ---------------------------------------------
 
-Also populate the `module2` object for the Industry Module 2 intake.
+        normalized = _normalize_dates(
+            merged
+        )
 
-Parameter mapping rules:
+        if document_type == "cto":
 
-1. `ammoniacal_n`
-   Accept only clearly equivalent labels such as:
-   - Ammoniacal N
-   - Ammoniacal Nitrogen
-   - NH3-N
-   - NH₃-N
+            normalized = (
+                _normalize_cto_numeric_fields(
+                    normalized
+                )
+            )
 
-2. `tkn`
-   Accept only clearly equivalent labels such as:
-   - TKN
-   - Total Kjeldahl Nitrogen
-   - Total Kjeldahl N
+        elif document_type == "lab_report":
 
-3. `ph`
-   Extract only a pH measurement explicitly shown in the report.
+            normalized = (
+                _normalize_lab_report_numeric_fields(
+                    normalized
+                )
+            )
 
-4. `effluent_volume_kld`
-   Extract only an explicitly stated effluent volume in KLD or KL/day.
-   Do not calculate or convert units.
-   If the report only provides another unit, leave this field null and
-   preserve the source information in the generic fields if available.
+        elif (
+            document_type
+            == "certificate_of_analysis"
+        ):
 
-5. `sample_date`
-   Prefer the actual sample collection date.
-   Do not use the report issue date unless the document explicitly identifies
-   it as the sample collection date.
+            normalized = (
+                _normalize_coa_fields(
+                    normalized
+                )
+            )
 
-6. `lab_name`
-   Extract the laboratory name exactly as shown.
+        logger.info(
+            "AI_NORMALIZED_RESULT "
+            "document=%s model=%s result=%s",
+            document_id,
+            model,
+            normalized,
+        )
 
-7. `nabl_accredited`
-   - true only when the document explicitly supports NABL accreditation.
-   - false only when the document explicitly states the laboratory or report
-     is not NABL accredited.
-   - null when accreditation cannot be determined.
+        # ---------------------------------------------
+        # SCHEMA VALIDATION
+        # ---------------------------------------------
 
-8. `nabl_accreditation_number`
-   Extract only an explicitly visible NABL accreditation/certificate number.
+        try:
 
-Do not mark a laboratory as NABL accredited merely because it looks reputable,
-has a laboratory name, or has another accreditation.
+            validated = (
+                schema.model_validate(
+                    normalized
+                )
+            )
 
-JSON schema:
-{schema_json}
-"""
+        except ValidationError as exc:
 
-        return f"""
-{base_rules}
+            logger.error(
+                "AI_SCHEMA_VALIDATION_FAILED "
+                "document=%s model=%s "
+                "errors=%s input=%s",
+                document_id,
+                model,
+                exc.errors(),
+                normalized,
+            )
 
-JSON schema:
-{schema_json}
-"""
+            raise ExtractionError(
+                "AI extraction did not match "
+                "the required schema.",
+                status_code=502,
+                code=(
+                    "AI_EXTRACTION_SCHEMA_INVALID"
+                ),
+            ) from exc
+
+        return validated.model_dump(
+            mode="json"
+        )
+
 
     async def extract(
         self,
@@ -291,158 +1922,228 @@ JSON schema:
         document_type: str,
         document_url: str,
     ) -> dict[str, Any]:
-        DocumentService.validate_document_type(document_type)
-        DocumentService.validate_document_id(document_id)
-        DocumentService.validate_url(document_url)
 
-        schema = SCHEMA_MAP.get(document_type)
-
-        if schema is None:
-            raise ExtractionError(
-                "Unsupported document type.",
-                status_code=400,
-                code="UNSUPPORTED_DOCUMENT_TYPE",
-            )
+        logger.info(
+            "EXTRACTION_START "
+            "document=%s type=%s",
+            document_id,
+            document_type,
+        )
 
         try:
-            pdf_bytes = await self.pdf_service.download(
-                document_url,
+
+            DocumentService.validate_document_id(
+                document_id
             )
-            page_images = self.pdf_service.render_pages(
-                pdf_bytes,
+
+            DocumentService.validate_document_type(
+                document_type
             )
-        except PDFProcessingError as exc:
+
+            DocumentService.validate_url(
+                document_url
+            )
+
+        except ValueError as exc:
+
             raise ExtractionError(
                 str(exc),
                 status_code=400,
-                code="INVALID_DOCUMENT",
+                code=(
+                    "INVALID_DOCUMENT_REQUEST"
+                ),
             ) from exc
 
-        page_count = len(page_images)
+        schema = SCHEMA_MAP.get(
+            document_type
+        )
 
-        if page_count < 1:
+        prompt = PROMPT_MAP.get(
+            document_type
+        )
+
+        if (
+            schema is None
+            or prompt is None
+        ):
+
             raise ExtractionError(
-                "Document does not contain any pages.",
+                "Document type is not configured.",
                 status_code=400,
-                code="EMPTY_DOCUMENT",
-            )
-
-        batches = [
-            page_images[index : index + self.settings.pages_per_batch]
-            for index in range(
-                0,
-                len(page_images),
-                self.settings.pages_per_batch,
-            )
-        ]
-
-        system_prompt = self._build_system_prompt(
-            document_type,
-            schema,
-        )
-
-        extracted_results: list[dict[str, Any]] = []
-
-        for batch_index, batch in enumerate(batches, start=1):
-            try:
-                response = await self.provider.extract(
-                    system_prompt=system_prompt,
-                    images=batch,
-                )
-            except NVIDIAProviderError as exc:
-                logger.warning(
-                    "AI provider extraction failed document=%s batch=%s/%s",
-                    document_id,
-                    batch_index,
-                    len(batches),
-                )
-                raise ExtractionError(
-                    "AI provider extraction failed.",
-                    status_code=502,
-                    code="AI_PROVIDER_FAILED",
-                ) from exc
-
-            try:
-                parsed = parse_model_json(response)
-            except JSONExtractionError as exc:
-                logger.warning(
-                    "AI returned invalid JSON document=%s batch=%s/%s",
-                    document_id,
-                    batch_index,
-                    len(batches),
-                )
-                raise ExtractionError(
-                    "AI returned invalid structured output.",
-                ) from exc
-
-            if not isinstance(parsed, dict):
-                raise ExtractionError(
-                    "AI returned structured output but the root value was not an object."
-                )
-
-            extracted_results.append(parsed)
-
-        merged = self._merge_extraction_results(
-            extracted_results,
-        )
-
-        normalized = _normalize_dates(merged)
-
-        if document_type == "cto":
-            normalized = _normalize_cto_numeric_fields(
-                normalized,
+                code=(
+                    "UNSUPPORTED_DOCUMENT_TYPE"
+                ),
             )
 
         try:
-            validated = schema.model_validate(
-                normalized,
+
+            images, page_count = (
+                await self.pdf_service
+                .prepare_document(
+                    document_url
+                )
             )
-        except ValidationError as exc:
-            logger.warning(
-                "AI extraction schema validation failed document=%s type=%s",
-                document_id,
-                document_type,
-            )
-            logger.debug(
-                "AI schema validation details: %s",
-                exc,
-            )
+
+        except PDFProcessingError as exc:
+
             raise ExtractionError(
-                "AI extraction did not match the required schema.",
+                str(exc),
+                status_code=422,
+                code="PDF_PROCESSING_FAILED",
             ) from exc
+
+        if not images:
+
+            raise ExtractionError(
+                "Document contains no readable pages.",
+                status_code=422,
+                code="PDF_PROCESSING_FAILED",
+            )
+
+        if page_count != len(images):
+
+            raise ExtractionError(
+                "PDF page processing was incomplete.",
+                status_code=422,
+                code="PDF_PROCESSING_FAILED",
+            )
+
+        primary_model = (
+            self.settings
+            .nvidia_primary_model
+        )
+
+        fallback_model = (
+            self.settings
+            .nvidia_fallback_model
+        )
+
+        used_model = primary_model
+
+        try:
+
+            fields = (
+                await self._extract_with_model(
+                    model=primary_model,
+                    images=images,
+                    schema=schema,
+                    prompt=prompt,
+                    document_type=document_type,
+                    document_id=document_id,
+                )
+            )
+
+        except ExtractionError as primary_error:
+
+            logger.warning(
+                "PRIMARY_EXTRACTION_FAILED "
+                "document=%s model=%s code=%s",
+                document_id,
+                primary_model,
+                primary_error.code,
+            )
+
+            if fallback_model == primary_model:
+                raise
+
+            used_model = fallback_model
+
+            try:
+
+                fields = (
+                    await self._extract_with_model(
+                        model=fallback_model,
+                        images=images,
+                        schema=schema,
+                        prompt=prompt,
+                        document_type=document_type,
+                        document_id=document_id,
+                    )
+                )
+
+            except ExtractionError as fallback_error:
+
+                logger.error(
+                    "EXTRACTION_FAILED "
+                    "document=%s primary=%s "
+                    "fallback=%s",
+                    document_id,
+                    primary_model,
+                    fallback_model,
+                )
+
+                raise fallback_error from primary_error
+
+        logger.info(
+            "EXTRACTION_COMPLETED "
+            "document=%s type=%s "
+            "model=%s pages=%d",
+            document_id,
+            document_type,
+            used_model,
+            page_count,
+        )
 
         return {
             "status": "completed",
             "documentId": document_id,
             "documentType": document_type,
-            "model": self.settings.nvidia_model,
-            "fields": validated.model_dump(
-                mode="json",
-            ),
+            "model": used_model,
+            "fields": fields,
             "pageCount": page_count,
         }
+
 
     @classmethod
     def _merge_extraction_results(
         cls,
-        results: list[dict[str, Any]],
+        results: list[
+            dict[str, Any]
+        ],
     ) -> dict[str, Any]:
-        if not results:
-            return {}
 
-        merged: dict[str, Any] = {}
+        merged: dict[
+            str,
+            Any,
+        ] = {}
 
         for result in results:
-            if not isinstance(result, dict):
+
+            if not isinstance(
+                result,
+                dict,
+            ):
                 continue
 
             for key, value in result.items():
+
                 if key not in merged:
-                    if isinstance(value, list):
-                        merged[key] = cls._deduplicate_list(
-                            value,
+
+                    if isinstance(
+                        value,
+                        list,
+                    ):
+
+                        merged[key] = (
+                            _deduplicate_list(
+                                value
+                            )
                         )
+
+                    elif isinstance(
+                        value,
+                        dict,
+                    ):
+
+                        merged[key] = (
+                            cls
+                            ._merge_extraction_results(
+                                [value]
+                            )
+                        )
+
                     else:
+
                         merged[key] = value
 
                     continue
@@ -450,53 +2151,65 @@ JSON schema:
                 existing = merged[key]
 
                 if (
-                    isinstance(existing, list)
-                    and isinstance(value, list)
-                ):
-                    merged[key] = cls._deduplicate_list(
-                        existing + value,
+                    isinstance(
+                        existing,
+                        list,
                     )
+                    and isinstance(
+                        value,
+                        list,
+                    )
+                ):
+
+                    merged[key] = (
+                        _deduplicate_list(
+                            existing + value
+                        )
+                    )
+
                     continue
 
                 if (
-                    isinstance(existing, dict)
-                    and isinstance(value, dict)
-                ):
-                    merged[key] = cls._merge_extraction_results(
-                        [existing, value],
+                    isinstance(
+                        existing,
+                        dict,
                     )
+                    and isinstance(
+                        value,
+                        dict,
+                    )
+                ):
+
+                    merged[key] = (
+                        cls
+                        ._merge_extraction_results(
+                            [
+                                existing,
+                                value,
+                            ]
+                        )
+                    )
+
                     continue
 
                 if (
-                    _is_missing(existing)
-                    and not _is_missing(value)
+                    _is_missing(
+                        existing
+                    )
+                    and not _is_missing(
+                        value
+                    )
                 ):
+
                     merged[key] = value
 
         return merged
 
-    @staticmethod
-    def _deduplicate_list(
-        values: list[Any],
-    ) -> list[Any]:
-        deduplicated: list[Any] = []
-        seen: set[str] = set()
 
-        for value in values:
-            try:
-                marker = repr(value)
-            except Exception:
-                marker = str(value)
+    async def close(
+        self,
+    ) -> None:
 
-            if marker in seen:
-                continue
-
-            seen.add(marker)
-            deduplicated.append(value)
-
-        return deduplicated
-
-    async def close(self) -> None:
         if not self._owns_provider:
             return
 

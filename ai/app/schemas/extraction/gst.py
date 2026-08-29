@@ -1,3 +1,4 @@
+
 from datetime import date
 from typing import Optional
 from pydantic import BaseModel, ConfigDict, Field
@@ -13,3 +14,4 @@ class GSTExtraction(BaseModel):
     principal_place_of_business: Optional[str] = Field(default=None, max_length=1000)
     state: Optional[str] = Field(default=None, max_length=100)
     extraction_notes: Optional[str] = Field(default=None, max_length=2000)
+

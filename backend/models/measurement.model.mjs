@@ -179,8 +179,8 @@ const measurementSchema = new Schema(
     },
     sourceDocumentId: {
       type: Schema.Types.ObjectId,
-      required: true,
       ref: "Document",
+      required: true,
       immutable: true,
     },
     sampleDate: {
@@ -251,40 +251,6 @@ measurementSchema.index(
   {
     unique: true,
     name: "uq_measurements_industry_sampleDate",
-  },
-);
-
-documentSchema.index(
-  {
-    "storage.provider": 1,
-    "storage.publicId": 1,
-    "storage.resourceType": 1,
-  },
-  {
-    unique: true,
-    name: "uq_documents_storage_asset",
-  },
-);
-
-documentSchema.index(
-  {
-    ownerId: 1,
-    entityType: 1,
-    entityId: 1,
-  },
-  {
-    name: "idx_documents_owner_entity",
-  },
-);
-
-documentSchema.index(
-  {
-    ownerId: 1,
-    type: 1,
-    "extraction.status": 1,
-  },
-  {
-    name: "idx_documents_owner_type_extraction",
   },
 );
 

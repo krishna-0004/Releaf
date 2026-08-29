@@ -84,11 +84,63 @@ export function normalizeApiError(
   fallbackMessage = "Something went wrong. Please try again.",
 ) {
   const response = error?.response;
-  const normalizedError = new Error(response?.data?.message || fallbackMessage);
 
-  normalizedError.status = response?.status;
-  normalizedError.code = response?.data?.code;
-  normalizedError.data = response?.data;
+  const responseData = response?.data ?? null;
+
+  let message = responseData?.message || fallbackMessage;
+
+  if (error?.code === "ECONNABORTED") {
+    message = "The request took too long to complete. Please try again.";
+  }
+
+  if (error?.code === "ERR_NETWORK") {
+    message = "Unable to connect to the server. Please check your connection.";
+  }
+
+  const validationErrors =
+    responseData?.errors ??
+    responseData?.details ??
+    responseData?.issues ??
+    null;
+
+  if (validationErrors) {
+    console.group("❌ API VALIDATION ERRORS");
+
+    console.log("Status:", response?.status);
+
+    console.log("Response:", responseData);
+
+    console.log("Validation errors:", validationErrors);
+
+    console.groupEnd();
+
+    if (Array.isArray(validationErrors) && validationErrors.length > 0) {
+      const firstError = validationErrors[0];
+
+      const field = Array.isArray(firstError?.path)
+        ? firstError.path.join(".")
+        : firstError?.field;
+
+      const errorMessage = firstError?.message;
+
+      if (field && errorMessage) {
+        message = `${field}: ${errorMessage}`;
+      } else if (errorMessage) {
+        message = errorMessage;
+      }
+    }
+  }
+
+  const normalizedError = new Error(message);
+
+  normalizedError.status = response?.status ?? null;
+
+  normalizedError.code = responseData?.code ?? error?.code ?? null;
+
+  normalizedError.data = responseData;
+
+  normalizedError.validationErrors = validationErrors;
+
   normalizedError.originalError = error;
 
   return normalizedError;

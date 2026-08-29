@@ -1,11 +1,9 @@
 # app/api/routes.py
 
 from fastapi import APIRouter, Depends, Request
+
 from app.core.security import require_ai_service_auth
-from app.models.requests import (
-    DocumentExtractionRequest,
-    ServiceTestRequest,
-)
+from app.models.requests import DocumentExtractionRequest, ServiceTestRequest
 from app.models.responses import ExtractionResponse
 from app.services.extraction import ExtractionService
 
@@ -17,9 +15,7 @@ router = APIRouter(
 @router.post(
     "/service/test",
     summary="Test authenticated backend-to-AI communication",
-    dependencies=[
-        Depends(require_ai_service_auth)
-    ],
+    dependencies=[Depends(require_ai_service_auth)],
 )
 async def service_test(
     payload: ServiceTestRequest,
@@ -31,13 +27,12 @@ async def service_test(
         "requestId": request.state.request_id,
     }
 
+
 @router.post(
     "/documents/extract",
     response_model=ExtractionResponse,
     summary="Extract structured data from a document",
-    dependencies=[
-        Depends(require_ai_service_auth)
-    ],
+    dependencies=[Depends(require_ai_service_auth)],
 )
 async def extract_document(
     payload: DocumentExtractionRequest,
@@ -48,12 +43,14 @@ async def extract_document(
         request.app.state.nvidia_provider,
     )
     semaphore = request.app.state.extraction_semaphore
+
     async with semaphore:
         result = await service.extract(
             document_id=payload.document_id,
             document_type=payload.document_type,
             document_url=str(payload.document_url),
         )
+
     return ExtractionResponse(
         status=result["status"],
         document_id=result["documentId"],

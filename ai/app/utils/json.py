@@ -4,13 +4,16 @@ import json
 import re
 from typing import Any
 
+
 class JSONExtractionError(Exception):
     pass
+
 
 _CODE_FENCE_PATTERN = re.compile(
     r"```(?:json)?\s*",
     flags=re.IGNORECASE,
 )
+
 
 def _try_parse_object(value: str) -> dict[str, Any] | None:
     try:
@@ -18,15 +21,13 @@ def _try_parse_object(value: str) -> dict[str, Any] | None:
     except json.JSONDecodeError:
         return None
 
-    if isinstance(parsed, dict):
-        return parsed
+    return parsed if isinstance(parsed, dict) else None
 
-    return None
 
 def _remove_code_fences(value: str) -> str:
     cleaned = _CODE_FENCE_PATTERN.sub("", value)
-    cleaned = cleaned.replace("```", "")
-    return cleaned.strip()
+    return cleaned.replace("```", "").strip()
+
 
 def _find_balanced_json_object(
     text: str,
@@ -70,19 +71,13 @@ def _find_balanced_json_object(
                 return None
 
             if depth == 0:
-                candidate = text[start:index + 1]
-                parsed = _try_parse_object(candidate)
-
-                if parsed is not None:
-                    return parsed
-
-                return None
+                candidate = text[start : index + 1]
+                return _try_parse_object(candidate)
 
     return None
 
-def parse_model_json(
-    value: str,
-) -> dict[str, Any]:
+
+def parse_model_json(value: str) -> dict[str, Any]:
     if not isinstance(value, str):
         raise JSONExtractionError(
             "Model returned non-string output."
@@ -101,6 +96,7 @@ def parse_model_json(
         return parsed
 
     cleaned = _remove_code_fences(text)
+
     parsed = _try_parse_object(cleaned)
 
     if parsed is not None:

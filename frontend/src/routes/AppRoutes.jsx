@@ -1,16 +1,20 @@
 // src/routes/AppRoutes.jsx
 
-import { Navigate, Route, Routes, useSearchParams } from "react-router-dom";
+import {
+  Navigate,
+  Route,
+  Routes,
+  useSearchParams,
+} from "react-router-dom";
 
 import Login from "../pages/auth/Login.jsx";
 import AuthCallback from "../pages/auth/AuthCallback.jsx";
-
 import RegisterIndustry from "../pages/auth/RegisterIndustry.jsx";
 import RegisterRecycler from "../pages/auth/RegisterRecycler.jsx";
 import RegisterBuyer from "../pages/auth/RegisterBuyer.jsx";
+import RegistrationStatus from "../pages/auth/RegistrationStatus.jsx";
 
 import RegistrationEntry from "../pages/registration/RegistrationEntry.jsx";
-import RegistrationStatus from "../pages/auth/RegistrationStatus.jsx";
 
 import ProtectedRoute from "./ProtectedRoute.jsx";
 import AdminRoute from "./AdminRoute.jsx";
@@ -26,11 +30,23 @@ import IndustryDashboard from "../pages/dashboard/IndustryDashboard.jsx";
 import RecyclerDashboard from "../pages/dashboard/RecyclerDashboard.jsx";
 import BuyerDashboard from "../pages/dashboard/BuyerDashboard.jsx";
 
+import IndustryIntake from "../pages/intake/IndustryIntake.jsx";
+import RecyclerIntake from "../pages/intake/RecyclerIntake.jsx";
+import BuyerIntake from "../pages/intake/BuyerIntake.jsx";
+
 import WorkspacePlaceholder from "../pages/workspace/WorkspacePlaceholder.jsx";
 
-function WorkspacePlaceholderRoute({ role, title, description }) {
+function WorkspacePlaceholderRoute({
+  role,
+  title,
+  description,
+}) {
   return (
-    <WorkspacePlaceholder role={role} title={title} description={description} />
+    <WorkspacePlaceholder
+      role={role}
+      title={title}
+      description={description}
+    />
   );
 }
 
@@ -38,33 +54,49 @@ function RegistrationDetailsRoute() {
   const [searchParams] = useSearchParams();
   const role = searchParams.get("role");
 
-  switch (role) {
-    case "industry":
-      return <RegisterIndustry />;
+  const registrationPages = {
+    industry: RegisterIndustry,
+    recycler: RegisterRecycler,
+    buyer: RegisterBuyer,
+  };
 
-    case "recycler":
-      return <RegisterRecycler />;
+  const RegistrationPage =
+    registrationPages[role];
 
-    case "buyer":
-      return <RegisterBuyer />;
-
-    default:
-      return <Navigate to="/register" replace />;
-  }
+  return RegistrationPage ? (
+    <RegistrationPage />
+  ) : (
+    <Navigate to="/register" replace />
+  );
 }
 
 function PublicRoutes() {
   return (
     <>
-      <Route path="/login" element={<Login />} />
+      <Route
+        path="/login"
+        element={<Login />}
+      />
 
-      <Route path="/auth/callback" element={<AuthCallback />} />
+      <Route
+        path="/auth/callback"
+        element={<AuthCallback />}
+      />
 
-      <Route path="/register" element={<RegistrationEntry />} />
+      <Route
+        path="/register"
+        element={<RegistrationEntry />}
+      />
 
-      <Route path="/register/details" element={<RegistrationDetailsRoute />} />
+      <Route
+        path="/register/details"
+        element={<RegistrationDetailsRoute />}
+      />
 
-      <Route path="/registration/status" element={<RegistrationStatus />} />
+      <Route
+        path="/registration/status"
+        element={<RegistrationStatus />}
+      />
     </>
   );
 }
@@ -72,9 +104,15 @@ function PublicRoutes() {
 function DashboardRoutes() {
   return (
     <Route element={<ProtectedRoute />}>
-      <Route path="/" element={<DashboardRedirect />} />
+      <Route
+        path="/"
+        element={<DashboardRedirect />}
+      />
 
-      <Route path="/dashboard" element={<DashboardRedirect />} />
+      <Route
+        path="/dashboard"
+        element={<DashboardRedirect />}
+      />
     </Route>
   );
 }
@@ -82,12 +120,29 @@ function DashboardRoutes() {
 function AdminRoutes() {
   return (
     <Route element={<AdminRoute />}>
-      <Route path="/admin" element={<AdminLayout />}>
-        <Route index element={<Navigate to="/admin/dashboard" replace />} />
+      <Route
+        path="/admin"
+        element={<AdminLayout />}
+      >
+        <Route
+          index
+          element={
+            <Navigate
+              to="/admin/dashboard"
+              replace
+            />
+          }
+        />
 
-        <Route path="dashboard" element={<AdminDashboard />} />
+        <Route
+          path="dashboard"
+          element={<AdminDashboard />}
+        />
 
-        <Route path="registrations" element={<AdminRegistrations />} />
+        <Route
+          path="registrations"
+          element={<AdminRegistrations />}
+        />
 
         <Route
           path="registrations/:userId"
@@ -127,7 +182,10 @@ function AdminRoutes() {
           }
         />
 
-        <Route path="audit-log" element={<AdminAuditLog />} />
+        <Route
+          path="audit-log"
+          element={<AdminAuditLog />}
+        />
       </Route>
     </Route>
   );
@@ -135,18 +193,21 @@ function AdminRoutes() {
 
 function IndustryRoutes() {
   return (
-    <Route element={<ProtectedRoute allowedRoles={["industry"]} />}>
-      <Route path="/industry/dashboard" element={<IndustryDashboard />} />
+    <Route
+      element={
+        <ProtectedRoute
+          allowedRoles={["industry"]}
+        />
+      }
+    >
+      <Route
+        path="/industry/dashboard"
+        element={<IndustryDashboard />}
+      />
 
       <Route
         path="/industry/facility-data"
-        element={
-          <WorkspacePlaceholderRoute
-            role="industry"
-            title="Facility Data Intake"
-            description="Maintain facility, capacity and operational data."
-          />
-        }
+        element={<IndustryIntake />}
       />
 
       <Route
@@ -220,18 +281,21 @@ function IndustryRoutes() {
 
 function RecyclerRoutes() {
   return (
-    <Route element={<ProtectedRoute allowedRoles={["recycler"]} />}>
-      <Route path="/recycler/dashboard" element={<RecyclerDashboard />} />
+    <Route
+      element={
+        <ProtectedRoute
+          allowedRoles={["recycler"]}
+        />
+      }
+    >
+      <Route
+        path="/recycler/dashboard"
+        element={<RecyclerDashboard />}
+      />
 
       <Route
         path="/recycler/products"
-        element={
-          <WorkspacePlaceholderRoute
-            role="recycler"
-            title="Product Listings"
-            description="Create and manage products available through ReLeaf."
-          />
-        }
+        element={<RecyclerIntake />}
       />
 
       <Route
@@ -294,18 +358,21 @@ function RecyclerRoutes() {
 
 function BuyerRoutes() {
   return (
-    <Route element={<ProtectedRoute allowedRoles={["buyer"]} />}>
-      <Route path="/buyer/dashboard" element={<BuyerDashboard />} />
+    <Route
+      element={
+        <ProtectedRoute
+          allowedRoles={["buyer"]}
+        />
+      }
+    >
+      <Route
+        path="/buyer/dashboard"
+        element={<BuyerDashboard />}
+      />
 
       <Route
         path="/buyer/marketplace"
-        element={
-          <WorkspacePlaceholderRoute
-            role="buyer"
-            title="Marketplace"
-            description="Discover materials and supplier opportunities."
-          />
-        }
+        element={<BuyerIntake />}
       />
 
       <Route
@@ -343,7 +410,12 @@ export default function AppRoutes() {
       {RecyclerRoutes()}
       {BuyerRoutes()}
 
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route
+        path="*"
+        element={
+          <Navigate to="/" replace />
+        }
+      />
     </Routes>
   );
 }
