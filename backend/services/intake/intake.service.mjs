@@ -5,6 +5,10 @@ import User from "../../models/users.model.mjs";
 import Document from "../../models/document.model.mjs";
 import Measurement from "../../models/measurement.model.mjs";
 import MarketplaceListing from "../../models/marketplaceListing.model.mjs";
+import {
+  calculateAndPersistMeasurementScore,
+  markMeasurementScoreFailed,
+} from "../score/score.service.mjs";
 
 function createError(message, status = 400, code) {
   return Object.assign(new Error(message), {
@@ -698,13 +702,20 @@ export async function createIndustryMeasurementRecord({ auth, input }) {
     throw notFound("Source document was not found");
   }
 
+  let measurement;
+
   try {
-    return await Measurement.create({
+    measurement = await Measurement.create({
       industryUserId: user._id,
+
       sourceDocumentId: sourceDocument._id,
+
       sampleDate: normalizeDate(measurementInput.sampleDate),
+
       sector: normalizeString(measurementInput.sector),
+
       readings: measurementInput.readings,
+
       ...(measurementInput.laboratory && {
         laboratory: measurementInput.laboratory,
       }),
@@ -724,6 +735,39 @@ export async function createIndustryMeasurementRecord({ auth, input }) {
 
     throw error;
   }
+
+  /*
+   * ========================================================================
+   * Module 3 Automatic Score Calculation
+   * ========================================================================
+   *
+   * The measurement is already safely stored.
+   *
+   * Score failure must NOT destroy valid
+   * measurement data.
+   */
+
+  try {
+    await calculateAndPersistMeasurementScore({
+      measurement,
+    });
+  } catch (scoreError) {
+    try {
+      await markMeasurementScoreFailed({
+        measurement,
+        error: scoreError,
+      });
+    } catch {
+      /*
+       * We intentionally preserve the original
+       * score error handling.
+       *
+       * The measurement has already been created.
+       */
+    }
+  }
+
+  return measurement;
 }
 
 export async function getMyIndustryMeasurements({ auth, query }) {
@@ -756,14 +800,21 @@ export async function getMyIndustryMeasurements({ auth, query }) {
           "laboratory",
           "scoreStatus",
           "scoreFailureReason",
+
           "score.nitrogenMassKgPerDay",
           "score.complianceRatio",
-          "score.recoverableValue",
+
+          "score.marketValue",
+
           "score.viabilityClass",
           "score.segregationFlag",
           "score.productType",
+          "score.confidence",
+
+          "score.footnote",
           "score.calculationVersion",
           "score.calculatedAt",
+
           "createdAt",
           "updatedAt",
         ].join(" "),
@@ -772,11 +823,13 @@ export async function getMyIndustryMeasurements({ auth, query }) {
       .skip(skip)
       .limit(limit)
       .lean(),
+
     Measurement.countDocuments(filter),
   ]);
 
   return {
     items,
+
     pagination: buildPaginationResponse({
       page,
       limit,
@@ -784,7 +837,6 @@ export async function getMyIndustryMeasurements({ auth, query }) {
     }),
   };
 }
-
 export async function getMyIndustryMeasurementById({ auth, measurementId }) {
   const user = await requireOperationalUser({
     auth,

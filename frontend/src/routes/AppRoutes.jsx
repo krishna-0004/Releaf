@@ -1,11 +1,6 @@
 // src/routes/AppRoutes.jsx
 
-import {
-  Navigate,
-  Route,
-  Routes,
-  useSearchParams,
-} from "react-router-dom";
+import { Navigate, Route, Routes, useSearchParams } from "react-router-dom";
 
 import Login from "../pages/auth/Login.jsx";
 import AuthCallback from "../pages/auth/AuthCallback.jsx";
@@ -33,20 +28,13 @@ import BuyerDashboard from "../pages/dashboard/BuyerDashboard.jsx";
 import IndustryIntake from "../pages/intake/IndustryIntake.jsx";
 import RecyclerIntake from "../pages/intake/RecyclerIntake.jsx";
 import BuyerIntake from "../pages/intake/BuyerIntake.jsx";
+import IndustryScore from "../pages/score/IndustryScore.jsx";
 
 import WorkspacePlaceholder from "../pages/workspace/WorkspacePlaceholder.jsx";
 
-function WorkspacePlaceholderRoute({
-  role,
-  title,
-  description,
-}) {
+function WorkspacePlaceholderRoute({ role, title, description }) {
   return (
-    <WorkspacePlaceholder
-      role={role}
-      title={title}
-      description={description}
-    />
+    <WorkspacePlaceholder role={role} title={title} description={description} />
   );
 }
 
@@ -60,8 +48,7 @@ function RegistrationDetailsRoute() {
     buyer: RegisterBuyer,
   };
 
-  const RegistrationPage =
-    registrationPages[role];
+  const RegistrationPage = registrationPages[role];
 
   return RegistrationPage ? (
     <RegistrationPage />
@@ -73,30 +60,15 @@ function RegistrationDetailsRoute() {
 function PublicRoutes() {
   return (
     <>
-      <Route
-        path="/login"
-        element={<Login />}
-      />
+      <Route path="/login" element={<Login />} />
 
-      <Route
-        path="/auth/callback"
-        element={<AuthCallback />}
-      />
+      <Route path="/auth/callback" element={<AuthCallback />} />
 
-      <Route
-        path="/register"
-        element={<RegistrationEntry />}
-      />
+      <Route path="/register" element={<RegistrationEntry />} />
 
-      <Route
-        path="/register/details"
-        element={<RegistrationDetailsRoute />}
-      />
+      <Route path="/register/details" element={<RegistrationDetailsRoute />} />
 
-      <Route
-        path="/registration/status"
-        element={<RegistrationStatus />}
-      />
+      <Route path="/registration/status" element={<RegistrationStatus />} />
     </>
   );
 }
@@ -104,15 +76,9 @@ function PublicRoutes() {
 function DashboardRoutes() {
   return (
     <Route element={<ProtectedRoute />}>
-      <Route
-        path="/"
-        element={<DashboardRedirect />}
-      />
+      <Route path="/" element={<DashboardRedirect />} />
 
-      <Route
-        path="/dashboard"
-        element={<DashboardRedirect />}
-      />
+      <Route path="/dashboard" element={<DashboardRedirect />} />
     </Route>
   );
 }
@@ -120,29 +86,12 @@ function DashboardRoutes() {
 function AdminRoutes() {
   return (
     <Route element={<AdminRoute />}>
-      <Route
-        path="/admin"
-        element={<AdminLayout />}
-      >
-        <Route
-          index
-          element={
-            <Navigate
-              to="/admin/dashboard"
-              replace
-            />
-          }
-        />
+      <Route path="/admin" element={<AdminLayout />}>
+        <Route index element={<Navigate to="/admin/dashboard" replace />} />
 
-        <Route
-          path="dashboard"
-          element={<AdminDashboard />}
-        />
+        <Route path="dashboard" element={<AdminDashboard />} />
 
-        <Route
-          path="registrations"
-          element={<AdminRegistrations />}
-        />
+        <Route path="registrations" element={<AdminRegistrations />} />
 
         <Route
           path="registrations/:userId"
@@ -182,10 +131,7 @@ function AdminRoutes() {
           }
         />
 
-        <Route
-          path="audit-log"
-          element={<AdminAuditLog />}
-        />
+        <Route path="audit-log" element={<AdminAuditLog />} />
       </Route>
     </Route>
   );
@@ -193,22 +139,12 @@ function AdminRoutes() {
 
 function IndustryRoutes() {
   return (
-    <Route
-      element={
-        <ProtectedRoute
-          allowedRoles={["industry"]}
-        />
-      }
-    >
-      <Route
-        path="/industry/dashboard"
-        element={<IndustryDashboard />}
-      />
+    <Route element={<ProtectedRoute allowedRoles={["industry"]} />}>
+      <Route path="/industry/dashboard" element={<IndustryDashboard />} />
 
-      <Route
-        path="/industry/facility-data"
-        element={<IndustryIntake />}
-      />
+      <Route path="/industry/facility-data" element={<IndustryIntake />} />
+
+      <Route path="/industry/score" element={<IndustryScore />} />
 
       <Route
         path="/industry/marketplace"
@@ -281,22 +217,10 @@ function IndustryRoutes() {
 
 function RecyclerRoutes() {
   return (
-    <Route
-      element={
-        <ProtectedRoute
-          allowedRoles={["recycler"]}
-        />
-      }
-    >
-      <Route
-        path="/recycler/dashboard"
-        element={<RecyclerDashboard />}
-      />
+    <Route element={<ProtectedRoute allowedRoles={["recycler"]} />}>
+      <Route path="/recycler/dashboard" element={<RecyclerDashboard />} />
 
-      <Route
-        path="/recycler/products"
-        element={<RecyclerIntake />}
-      />
+      <Route path="/recycler/products" element={<RecyclerIntake />} />
 
       <Route
         path="/recycler/marketplace"
@@ -358,22 +282,10 @@ function RecyclerRoutes() {
 
 function BuyerRoutes() {
   return (
-    <Route
-      element={
-        <ProtectedRoute
-          allowedRoles={["buyer"]}
-        />
-      }
-    >
-      <Route
-        path="/buyer/dashboard"
-        element={<BuyerDashboard />}
-      />
+    <Route element={<ProtectedRoute allowedRoles={["buyer"]} />}>
+      <Route path="/buyer/dashboard" element={<BuyerDashboard />} />
 
-      <Route
-        path="/buyer/marketplace"
-        element={<BuyerIntake />}
-      />
+      <Route path="/buyer/marketplace" element={<BuyerIntake />} />
 
       <Route
         path="/buyer/transactions"
@@ -410,12 +322,7 @@ export default function AppRoutes() {
       {RecyclerRoutes()}
       {BuyerRoutes()}
 
-      <Route
-        path="*"
-        element={
-          <Navigate to="/" replace />
-        }
-      />
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }

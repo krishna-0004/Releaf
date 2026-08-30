@@ -19,6 +19,7 @@ import {
   X,
   LogOut,
   ChevronRight,
+  Activity,
 } from "lucide-react";
 
 import NotificationBell from "../notifications/NotificationBell.jsx";
@@ -44,6 +45,11 @@ const ROLE_CONFIG = {
         label: "Facility Data Intake",
         path: "/industry/facility-data",
         icon: Building2,
+      },
+      {
+        label: "Recovery Score",
+        path: "/industry/score",
+        icon: Activity,
       },
       {
         label: "Marketplace",

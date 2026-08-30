@@ -18,6 +18,7 @@ import registrationRoutes from "./routes/registration/registration.routes.mjs";
 import authRoutes from "./routes/auth/auth.routes.mjs";
 import adminRoutes from "./routes/admin/admin.routes.mjs";
 import intakeRoutes from "./routes/intake/intake.routes.mjs";
+import scoreRoutes from "./routes/score/score.routes.mjs";
 
 import notificationRoutes from "./routes/notification/notification.routes.mjs";
 import auditRoutes from "./routes/audit/audit.routes.mjs";
@@ -96,6 +97,7 @@ app.use("/api/registration", registrationRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/intake", intakeRoutes);
+app.use("/api/scores", scoreRoutes);
 
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/audit-logs", auditRoutes);
