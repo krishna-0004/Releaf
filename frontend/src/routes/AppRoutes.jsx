@@ -29,6 +29,7 @@ import IndustryIntake from "../pages/intake/IndustryIntake.jsx";
 import RecyclerIntake from "../pages/intake/RecyclerIntake.jsx";
 import BuyerIntake from "../pages/intake/BuyerIntake.jsx";
 import IndustryScore from "../pages/score/IndustryScore.jsx";
+import IndustryCompliance from "../pages/compliance/IndustryCompliance.jsx";
 
 import WorkspacePlaceholder from "../pages/workspace/WorkspacePlaceholder.jsx";
 
@@ -157,16 +158,7 @@ function IndustryRoutes() {
         }
       />
 
-      <Route
-        path="/industry/compliance"
-        element={
-          <WorkspacePlaceholderRoute
-            role="industry"
-            title="Compliance Early-Warning"
-            description="Monitor compliance signals and items requiring attention."
-          />
-        }
-      />
+      <Route path="/industry/compliance" element={<IndustryCompliance />} />
 
       <Route
         path="/industry/subsidies"
