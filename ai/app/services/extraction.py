@@ -1284,13 +1284,13 @@ class ExtractionService:
                 )
 
                 logger.info(
-                    "%s_PAGE_RAW "
-                    "document=%s model=%s page=%d raw=%s",
+                    "%s_PAGE_COMPLETED "
+                    "document=%s model=%s page=%d raw_bytes=%d",
                     task_name,
                     document_id,
                     model,
                     page_index,
-                    raw,
+                    len(raw),
                 )
 
                 parsed = parse_model_json(
@@ -1391,13 +1391,13 @@ class ExtractionService:
                     )
 
                     logger.info(
-                        "TKN_TARGETED_RECOVERY_RAW "
+                        "TKN_TARGETED_RECOVERY_PARSED "
                         "document=%s model=%s "
-                        "page=%d raw=%s",
+                        "page=%d raw_bytes=%d",
                         document_id,
                         model,
                         page_index,
-                        raw,
+                        len(raw),
                     )
 
                     parsed = parse_model_json(
@@ -1424,11 +1424,10 @@ class ExtractionService:
                         logger.info(
                             "TKN_TARGETED_RECOVERY_FOUND "
                             "document=%s model=%s "
-                            "page=%d result=%s",
+                            "page=%d",
                             document_id,
                             model,
                             page_index,
-                            recovered,
                         )
 
                         break
@@ -1499,13 +1498,13 @@ class ExtractionService:
                     )
 
                     logger.info(
-                        "AMMONIACAL_N_TARGETED_RECOVERY_RAW "
+                        "AMMONIACAL_N_TARGETED_RECOVERY_PARSED "
                         "document=%s model=%s "
-                        "page=%d raw=%s",
+                        "page=%d raw_bytes=%d",
                         document_id,
                         model,
                         page_index,
-                        raw,
+                        len(raw),
                     )
 
                     parsed = parse_model_json(
@@ -1534,11 +1533,10 @@ class ExtractionService:
                         logger.info(
                             "AMMONIACAL_N_TARGETED_RECOVERY_FOUND "
                             "document=%s model=%s "
-                            "page=%d result=%s",
+                            "page=%d",
                             document_id,
                             model,
                             page_index,
-                            recovered,
                         )
 
                         break
@@ -1584,10 +1582,12 @@ class ExtractionService:
             )
         ]
 
-        if (
-            len(batches)
-            > self.settings.pdf_max_ai_requests
-        ):
+        max_allowed_requests = max(
+            self.settings.pdf_max_ai_requests,
+            self.settings.pdf_max_pages,
+        )
+
+        if len(batches) > max_allowed_requests:
 
             raise ExtractionError(
                 "Document requires too many AI requests.",
@@ -1639,12 +1639,12 @@ class ExtractionService:
                 logger.info(
                     "AI_RAW_RESULT "
                     "document=%s model=%s "
-                    "batch=%d/%d raw=%s",
+                    "batch=%d/%d raw_bytes=%d",
                     document_id,
                     model,
                     batch_index,
                     len(batches),
-                    raw_result,
+                    len(raw_result),
                 )
 
                 parsed = parse_model_json(
@@ -1654,12 +1654,12 @@ class ExtractionService:
                 logger.info(
                     "AI_PARSED_RESULT "
                     "document=%s model=%s "
-                    "batch=%d/%d parsed=%s",
+                    "batch=%d/%d keys=%d",
                     document_id,
                     model,
                     batch_index,
                     len(batches),
-                    parsed,
+                    len(parsed) if isinstance(parsed, dict) else 0,
                 )
 
             except (
@@ -1724,12 +1724,11 @@ class ExtractionService:
                 logger.info(
                     "CTO_EARLY_STOP "
                     "document=%s model=%s "
-                    "after_page=%d/%d result=%s",
+                    "after_page=%d/%d",
                     document_id,
                     model,
                     batch_index,
                     len(batches),
-                    merged_so_far,
                 )
 
                 break
@@ -1742,10 +1741,10 @@ class ExtractionService:
 
         logger.info(
             "AI_MERGED_RESULT "
-            "document=%s model=%s result=%s",
+            "document=%s model=%s field_count=%d",
             document_id,
             model,
-            merged,
+            len(merged),
         )
 
         # ---------------------------------------------
@@ -1801,10 +1800,10 @@ class ExtractionService:
 
                     logger.info(
                         "LAB_REPORT_RECOVERY_MERGED "
-                        "document=%s model=%s result=%s",
+                        "document=%s model=%s field_count=%d",
                         document_id,
                         model,
-                        merged,
+                        len(merged),
                     )
 
             except (
@@ -1871,10 +1870,10 @@ class ExtractionService:
 
         logger.info(
             "AI_NORMALIZED_RESULT "
-            "document=%s model=%s result=%s",
+            "document=%s model=%s field_count=%d",
             document_id,
             model,
-            normalized,
+            len(normalized) if isinstance(normalized, dict) else 0,
         )
 
         # ---------------------------------------------
@@ -1894,11 +1893,10 @@ class ExtractionService:
             logger.error(
                 "AI_SCHEMA_VALIDATION_FAILED "
                 "document=%s model=%s "
-                "errors=%s input=%s",
+                "error_fields=%s",
                 document_id,
                 model,
-                exc.errors(),
-                normalized,
+                [err.get("loc") for err in exc.errors()],
             )
 
             raise ExtractionError(

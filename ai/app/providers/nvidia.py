@@ -375,9 +375,9 @@ class NVIDIAProvider:
                 except NVIDIAProviderError:
                     logger.warning(
                         "AI returned non-JSON content "
-                        "model=%s content_preview=%s",
+                        "model=%s length=%d",
                         model,
-                        content_value[:500],
+                        len(content_value),
                     )
 
                     raise

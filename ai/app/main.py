@@ -171,15 +171,23 @@ async def request_size_middleware(
                     "Request body is too large.",
                 )
         else:
-            body = await request.body()
+            body_chunks: list[bytes] = []
+            total_bytes = 0
 
-            if len(body) > settings.max_request_body_bytes:
-                return _error_response(
-                    request,
-                    413,
-                    "REQUEST_BODY_TOO_LARGE",
-                    "Request body is too large.",
-                )
+            async for chunk in request.stream():
+                total_bytes += len(chunk)
+
+                if total_bytes > settings.max_request_body_bytes:
+                    return _error_response(
+                        request,
+                        413,
+                        "REQUEST_BODY_TOO_LARGE",
+                        "Request body is too large.",
+                    )
+
+                body_chunks.append(chunk)
+
+            request._body = b"".join(body_chunks)
 
     return await call_next(request)
 

@@ -28,6 +28,7 @@ class PDFService:
         if (
             parsed.scheme.lower() != "https"
             or not parsed.hostname
+            or parsed.port not in (None, 443)
             or parsed.username is not None
             or parsed.password is not None
             or parsed.fragment
@@ -62,7 +63,7 @@ class PDFService:
             and not ip.is_unspecified
         )
 
-    async def _validate_host(self, hostname: str) -> None:
+    async def _validate_host(self, hostname: str) -> list[str]:
         try:
             results = await asyncio.to_thread(
                 socket.getaddrinfo,
@@ -75,11 +76,15 @@ class PDFService:
                 "Document host could not be resolved."
             ) from exc
 
-        addresses = {
-            result[4][0]
-            for result in results
-            if result[4]
-        }
+        seen: set[str] = set()
+        addresses: list[str] = []
+        for result in results:
+            if not result[4]:
+                continue
+            addr = result[4][0]
+            if addr not in seen:
+                seen.add(addr)
+                addresses.append(addr)
 
         if (
             not addresses
@@ -92,6 +97,23 @@ class PDFService:
                 "Document host is not publicly accessible."
             )
 
+        # Prefer IPv4 addresses first when both v4 and v6 exist.
+        addresses.sort(
+            key=lambda addr: ipaddress.ip_address(addr).version
+        )
+        return addresses
+
+    @staticmethod
+    def _build_pinned_url(url: str, ip_address: str) -> str:
+        parsed = urlparse(url.strip())
+        formatted_ip = (
+            f"[{ip_address}]"
+            if ipaddress.ip_address(ip_address).version == 6
+            else ip_address
+        )
+        netloc = f"{formatted_ip}:443"
+        return parsed._replace(netloc=netloc).geturl()
+
     @staticmethod
     def _validate_pdf_signature(data: bytes) -> None:
         if not data or not data.startswith(b"%PDF-"):
@@ -101,7 +123,8 @@ class PDFService:
 
     async def download_pdf(self, url: str) -> bytes:
         hostname = self.validate_url(url)
-        await self._validate_host(hostname)
+        validated_ips = await self._validate_host(hostname)
+        pinned_url = self._build_pinned_url(url, validated_ips[0])
 
         timeout = httpx.Timeout(
             self.settings.pdf_download_timeout_seconds
@@ -114,11 +137,16 @@ class PDFService:
                 follow_redirects=False,
                 trust_env=False,
                 headers={
+                    "Host": hostname,
                     "Accept": "application/pdf,application/octet-stream",
                     "User-Agent": "ReLeaf-AI-Service/1.0",
                 },
             ) as client:
-                async with client.stream("GET", url) as response:
+                async with client.stream(
+                    "GET",
+                    pinned_url,
+                    extensions={"sni_hostname": hostname},
+                ) as response:
                     if response.status_code != 200:
                         raise PDFProcessingError(
                             "Document download failed."

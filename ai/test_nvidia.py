@@ -13,10 +13,11 @@ async def main():
     settings = get_settings()
 
     print("\n========== NVIDIA CONFIG ==========")
-    print(f"Base URL: {settings.nvidia_base_url}")
-    print(f"Model:    {settings.nvidia_model}")
+    print(f"Base URL:      {settings.nvidia_base_url}")
+    print(f"Primary Model: {settings.nvidia_primary_model}")
+    print(f"Fallback Model:{settings.nvidia_fallback_model}")
     print(
-        f"API Key:  {'CONFIGURED' if settings.nvidia_api_key else 'MISSING'}"
+        f"API Key:       {'CONFIGURED' if settings.nvidia_api_key else 'MISSING'}"
     )
     print("===================================\n")
 
@@ -31,7 +32,7 @@ async def main():
         print("Sending test request to NVIDIA...\n")
 
         response = await client.chat.completions.create(
-            model=settings.nvidia_model,
+            model=settings.nvidia_primary_model,
             messages=[
                 {
                     "role": "user",

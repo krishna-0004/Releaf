@@ -485,9 +485,9 @@ def get_settings() -> Settings:
                     os.getenv(
                         "AI_PDF_MAX_AI_REQUESTS"
                     ),
-                    2,
+                    5,
                 ),
-                5,
+                20,
             ),
         ),
 
