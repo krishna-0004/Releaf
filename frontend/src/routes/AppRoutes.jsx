@@ -28,7 +28,7 @@ import BuyerDashboard from "../pages/dashboard/BuyerDashboard.jsx";
 import IndustryMarketplace from "../pages/marketplace/IndustryMarketplace.jsx";
 import RecyclerMarketplace from "../pages/marketplace/RecyclerMarketplace.jsx";
 import BuyerMarketplace from "../pages/marketplace/BuyerMarketplace.jsx";
-// import MarketplaceDeals from "../pages/marketplace/MarketplaceDeals.jsx";
+import MarketplaceDeals from "../pages/marketplace/MarketplaceDeals.jsx";
 import IndustryCredits from "../pages/credit/IndustryCredits.jsx";
 
 import RecyclerSubsidies from "../pages/Subsidies/RecyclerSubsidies.jsx";
@@ -168,10 +168,10 @@ function IndustryRoutes() {
         }
       />
 
-      {/* <Route
+      <Route
         path="/industry/transactions"
         element={<MarketplaceDeals role="industry" />}
-      /> */}
+      />
 
       <Route
         path="/industry/profile"
@@ -211,10 +211,10 @@ function RecyclerRoutes() {
         }
       />
 
-      {/* <Route
+      <Route
         path="/recycler/transactions"
         element={<MarketplaceDeals role="recycler" />}
-      /> */}
+      />
 
       <Route
         path="/recycler/profile"
@@ -238,10 +238,10 @@ function BuyerRoutes() {
       <Route path="/buyer/intake" element={<BuyerIntake />} />
 
       <Route path="/buyer/marketplace" element={<BuyerMarketplace />} />
-      {/* <Route
+      <Route
         path="/buyer/transactions"
         element={<MarketplaceDeals role="buyer" />}
-      /> */}
+      />
 
       <Route
         path="/buyer/profile"

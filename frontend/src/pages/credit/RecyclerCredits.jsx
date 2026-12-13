@@ -8,7 +8,6 @@ import {
   BadgeCheck,
   BarChart3,
   CheckCircle2,
-  CircleDollarSign,
   Clock3,
   FileCheck2,
   FlaskConical,
@@ -17,12 +16,11 @@ import {
   Package,
   RefreshCw,
   ShieldCheck,
-  Sparkles,
   TrendingUp,
   WalletCards,
   Zap,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import WorkspaceLayout from "../../components/dashboard/WorkspaceLayout.jsx";
 import {
@@ -31,6 +29,7 @@ import {
   SectionCard,
   StatusPill,
 } from "../../components/dashboard/DashboardPrimitives.jsx";
+import { getMyMarketplaceListings } from "../../services/marketplace.service.js";
 
 /* =========================================================
    STATIC FRONTEND DATA
@@ -165,15 +164,29 @@ function calculateListingCredits(listing) {
    SMALL UI COMPONENTS
 ========================================================= */
 
-function LiveIndicator() {
+function LiveIndicator({ isDemoData = false }) {
   return (
-    <div className="inline-flex items-center gap-2 rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
+    <div
+      className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold ${
+        isDemoData
+          ? "border-amber-200 bg-amber-50 text-amber-800"
+          : "border-emerald-100 bg-emerald-50 text-emerald-700"
+      }`}
+    >
       <span className="relative flex h-2 w-2">
-        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-70" />
-        <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+        {!isDemoData ? (
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-70" />
+        ) : null}
+        <span
+          className={`relative inline-flex h-2 w-2 rounded-full ${
+            isDemoData ? "bg-amber-500" : "bg-emerald-500"
+          }`}
+        />
       </span>
 
-      Credit data active
+      {isDemoData
+        ? "Demo data · Sample batches"
+        : "Demo data · Credit estimate"}
     </div>
   );
 }
@@ -474,9 +487,75 @@ function CreditBatchCard({ listing, calculation, index }) {
 export default function RecyclerCredits() {
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(new Date());
+  const [liveListings, setLiveListings] = useState([]);
+  const [usingDemoData, setUsingDemoData] = useState(true);
+
+  async function loadProductListings() {
+    try {
+      const response = await getMyMarketplaceListings({
+        listingType: "recycler_product",
+        page: 1,
+        limit: 50,
+      });
+      const items = (response?.items || []).filter(
+        (item) => item?.productOffer?.originalQuantityTonnes > 0
+      );
+      if (items.length > 0) {
+        setLiveListings(items);
+        setUsingDemoData(false);
+      } else {
+        setLiveListings([]);
+        setUsingDemoData(true);
+      }
+    } catch {
+      setLiveListings([]);
+      setUsingDemoData(true);
+    } finally {
+      setLastUpdated(new Date());
+    }
+  }
+
+  useEffect(() => {
+    let active = true;
+
+    async function init() {
+      try {
+        const response = await getMyMarketplaceListings({
+          listingType: "recycler_product",
+          page: 1,
+          limit: 50,
+        });
+        if (!active) return;
+        const items = (response?.items || []).filter(
+          (item) => item?.productOffer?.originalQuantityTonnes > 0
+        );
+        if (items.length > 0) {
+          setLiveListings(items);
+          setUsingDemoData(false);
+        } else {
+          setLiveListings([]);
+          setUsingDemoData(true);
+        }
+      } catch {
+        if (!active) return;
+        setLiveListings([]);
+        setUsingDemoData(true);
+      } finally {
+        if (active) setLastUpdated(new Date());
+      }
+    }
+
+    init();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const creditData = useMemo(() => {
-    const batches = RECYCLER_LISTINGS.map((listing) => ({
+    const sourceListings =
+      liveListings.length > 0 ? liveListings : RECYCLER_LISTINGS;
+
+    const batches = sourceListings.map((listing) => ({
       listing,
       calculation: calculateListingCredits(listing),
     }));
@@ -503,18 +582,13 @@ export default function RecyclerCredits() {
       batches,
       totals,
     };
-  }, []);
+  }, [liveListings]);
 
   async function handleRefresh() {
     if (refreshing) return;
 
     setRefreshing(true);
-
-    await new Promise((resolve) => {
-      setTimeout(resolve, 700);
-    });
-
-    setLastUpdated(new Date());
+    await loadProductListings();
     setRefreshing(false);
   }
 
@@ -528,10 +602,10 @@ export default function RecyclerCredits() {
         <PageHeader
           eyebrow="Recycler credit workspace"
           title="Nitrogen Recovery Credits"
-          description="Track the nitrogen recovered through your verified recycled products and see how your Recovery Credits are calculated."
+          description="Track the nitrogen recovered through your recycled product batches and preview estimated Recovery Credits."
           action={
             <div className="flex items-center gap-2">
-              <LiveIndicator />
+              <LiveIndicator isDemoData={usingDemoData} />
 
               <button
                 type="button"
@@ -1006,15 +1080,17 @@ export default function RecyclerCredits() {
                 <span className="font-semibold text-slate-700">
                   {CREDIT_RULE.calculationVersion}
                 </span>
-                . Current values are calculated from the Recycler
-                product listing data available in this frontend.
+                .{" "}
+                {usingDemoData
+                  ? "Demo data: displaying sample product batches because no live recycler product listings were found."
+                  : "Calculated client-side from your marketplace product listings (credit ledger API pending; preview estimate)."}
               </p>
             </div>
 
             <div className="flex shrink-0 items-center gap-2 text-xs font-semibold text-slate-500">
               <BarChart3 className="h-4 w-4 text-sky-600" />
 
-              2 verified batches analyzed
+              {creditData.batches.length} batch{creditData.batches.length === 1 ? "" : "es"} analyzed
             </div>
           </div>
         </div>

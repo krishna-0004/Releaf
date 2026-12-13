@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useLocation } from "react-router-dom";
@@ -15,7 +16,11 @@ import {
   refreshAccessToken,
 } from "../services/auth.service.js";
 
-import { setAccessToken, clearAccessToken } from "../services/api.js";
+import {
+  setAccessToken,
+  clearAccessToken,
+  setUnauthorizedRefreshHandler,
+} from "../services/api.js";
 
 const AuthContext = createContext(null);
 
@@ -33,56 +38,76 @@ function isPublicAuthPath(pathname) {
 
 export function AuthProvider({ children }) {
   const [accessToken, setAccessTokenState] = useState(null);
-
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const location = useLocation();
+  const hasSessionRef = useRef(false);
 
   const applySession = useCallback((session) => {
+    hasSessionRef.current = true;
     setAccessTokenState(session.accessToken);
     setAccessToken(session.accessToken);
     setUser(session.user);
   }, []);
 
+  const clearSessionState = useCallback(() => {
+    hasSessionRef.current = false;
+    setAccessTokenState(null);
+    setUser(null);
+    clearAccessToken();
+  }, []);
+
   const refreshSession = useCallback(async () => {
     const session = await refreshAccessToken();
-
     applySession(session);
-
     return session;
   }, [applySession]);
 
   useEffect(() => {
+    setUnauthorizedRefreshHandler(async () => {
+      try {
+        const session = await refreshSession();
+        return session.accessToken;
+      } catch (err) {
+        clearSessionState();
+        throw err;
+      }
+    });
+
+    return () => {
+      setUnauthorizedRefreshHandler(null);
+    };
+  }, [refreshSession, clearSessionState]);
+
+  useEffect(() => {
     let mounted = true;
+    const pathname = location.pathname;
 
-    async function initializeAuth() {
-      const { pathname } = location;
-
-      if (isRegistrationPath(pathname) || isPublicAuthPath(pathname)) {
+    if (
+      isRegistrationPath(pathname) ||
+      isPublicAuthPath(pathname) ||
+      hasSessionRef.current
+    ) {
+      const timer = setTimeout(() => {
         if (mounted) {
           setLoading(false);
         }
+      }, 0);
+      return () => {
+        mounted = false;
+        clearTimeout(timer);
+      };
+    }
 
-        return;
-      }
-
+    async function initializeAuth() {
       try {
         const session = await refreshAccessToken();
-
-        if (!mounted) {
-          return;
-        }
-
+        if (!mounted) return;
         applySession(session);
       } catch {
-        if (!mounted) {
-          return;
-        }
-
-        setAccessTokenState(null);
-        setUser(null);
-        clearAccessToken();
+        if (!mounted) return;
+        clearSessionState();
       } finally {
         if (mounted) {
           setLoading(false);
@@ -95,17 +120,15 @@ export function AuthProvider({ children }) {
     return () => {
       mounted = false;
     };
-  }, [location.pathname, applySession]);
+  }, [location.pathname, applySession, clearSessionState]);
 
   const logout = useCallback(async () => {
     try {
       await logoutRequest();
     } finally {
-      setAccessTokenState(null);
-      setUser(null);
-      clearAccessToken();
+      clearSessionState();
     }
-  }, []);
+  }, [clearSessionState]);
 
   const isAuthenticated = Boolean(accessToken && user);
 

@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   Activity,
   ArrowRight,
@@ -28,6 +30,8 @@ import {
 } from "../../components/dashboard/DashboardPrimitives.jsx";
 
 import { useAuth } from "../../context/AuthContext.jsx";
+import { getIndustryMeasurements } from "../../services/intake.service.js";
+import { getLatestScore, getScoreHistory } from "../../services/score.service.js";
 
 /* =========================================================
    STATIC DATA
@@ -193,19 +197,127 @@ function TrendItem({ label, previous, latest, unit, positive = true }) {
 
 export default function IndustryCredits() {
   const { user } = useAuth();
+  const [latestMeasurement, setLatestMeasurement] = useState(LATEST_MEASUREMENT);
+  const [previousMeasurement, setPreviousMeasurement] = useState(PREVIOUS_MEASUREMENT);
+  const [usingDemoData, setUsingDemoData] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadCreditsContext() {
+      try {
+        const [latestRes, historyRes, measurementRes] = await Promise.all([
+          getLatestScore().catch(() => null),
+          getScoreHistory({ page: 1, limit: 2 }).catch(() => ({ items: [] })),
+          getIndustryMeasurements({ page: 1, limit: 2 }).catch(() => ({
+            items: [],
+          })),
+        ]);
+
+        if (!active) return;
+
+        const latestScore = latestRes?.score ?? latestRes;
+        const historyItems = historyRes?.items || [];
+        const measurementItems = measurementRes?.items || [];
+
+        const mapRecord = (scoreDoc, measDoc, fallback) => {
+          if (!scoreDoc && !measDoc) return fallback;
+          const readings = measDoc?.readings || {};
+          const market = scoreDoc?.marketValue || {};
+          const rawDate = measDoc?.sampleDate || scoreDoc?.calculatedAt;
+          const formattedDate = rawDate
+            ? new Intl.DateTimeFormat("en-IN", {
+                day: "2-digit",
+                month: "short",
+                year: "numeric",
+              }).format(new Date(rawDate))
+            : fallback.sampleDate;
+
+          return {
+            sampleDate: formattedDate,
+            sector: scoreDoc?.sector || measDoc?.sector || fallback.sector,
+            productType: scoreDoc?.productType || fallback.productType,
+            ammoniacalN:
+              readings.ammoniacalNitrogen ?? fallback.ammoniacalN,
+            tkn: readings.tkn ?? fallback.tkn,
+            ph: readings.ph ?? fallback.ph,
+            effluentVolume: readings.effluentVolume ?? fallback.effluentVolume,
+            effluentVolumeUnit:
+              measDoc?.effluentVolumeUnit || fallback.effluentVolumeUnit,
+            laboratory: {
+              name:
+                measDoc?.laboratory?.name || fallback.laboratory?.name || "—",
+              nablAccredited:
+                measDoc?.laboratory?.nablAccredited ??
+                fallback.laboratory?.nablAccredited ??
+                false,
+            },
+            nitrogenMassKgPerDay:
+              scoreDoc?.nitrogenMassKgPerDay ?? fallback.nitrogenMassKgPerDay,
+            complianceRatio:
+              scoreDoc?.complianceRatio ?? fallback.complianceRatio,
+            marketValue: {
+              beforeSubsidy: {
+                min:
+                  market?.estimatedGrossValuePerDayBeforeSubsidy?.min ??
+                  fallback.marketValue.beforeSubsidy.min,
+                max:
+                  market?.estimatedGrossValuePerDayBeforeSubsidy?.max ??
+                  fallback.marketValue.beforeSubsidy.max,
+              },
+              afterSubsidy: {
+                min:
+                  market?.estimatedGrossValuePerDayAfterSubsidy?.min ??
+                  fallback.marketValue.afterSubsidy.min,
+                max:
+                  market?.estimatedGrossValuePerDayAfterSubsidy?.max ??
+                  fallback.marketValue.afterSubsidy.max,
+              },
+            },
+          };
+        };
+
+        if (latestScore || measurementItems.length > 0) {
+          setLatestMeasurement(
+            mapRecord(
+              latestScore || historyItems[0],
+              measurementItems[0],
+              LATEST_MEASUREMENT
+            )
+          );
+          setPreviousMeasurement(
+            mapRecord(
+              historyItems[1],
+              measurementItems[1],
+              PREVIOUS_MEASUREMENT
+            )
+          );
+          setUsingDemoData(false);
+        }
+      } catch {
+        // Keep labeled demo fallback when API is unavailable.
+      }
+    }
+
+    loadCreditsContext();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const company = getCompanyName(user);
 
   const nitrogenImprovement =
-    LATEST_MEASUREMENT.nitrogenMassKgPerDay -
-    PREVIOUS_MEASUREMENT.nitrogenMassKgPerDay;
+    latestMeasurement.nitrogenMassKgPerDay -
+    previousMeasurement.nitrogenMassKgPerDay;
 
   const nitrogenImprovementPercent =
-    (nitrogenImprovement / PREVIOUS_MEASUREMENT.nitrogenMassKgPerDay) * 100;
+    previousMeasurement.nitrogenMassKgPerDay > 0
+      ? (nitrogenImprovement / previousMeasurement.nitrogenMassKgPerDay) * 100
+      : 0;
 
   const complianceImprovement =
-    (LATEST_MEASUREMENT.complianceRatio -
-      PREVIOUS_MEASUREMENT.complianceRatio) *
+    (latestMeasurement.complianceRatio - previousMeasurement.complianceRatio) *
     100;
 
   return (
@@ -220,9 +332,21 @@ export default function IndustryCredits() {
           title="Nitrogen recovery & credits"
           description="Review nitrogen recovery potential, measurement performance and illustrative economic opportunity from your latest facility data."
           action={
-            <div className="hidden items-center gap-2 rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 sm:flex">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              Latest score available
+            <div
+              className={`hidden items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold sm:flex ${
+                usingDemoData
+                  ? "border-amber-200 bg-amber-50 text-amber-800"
+                  : "border-emerald-100 bg-emerald-50 text-emerald-700"
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  usingDemoData ? "bg-amber-500" : "bg-emerald-500"
+                }`}
+              />
+              {usingDemoData
+                ? "Demo data · Credits preview"
+                : "Demo data · Credits ledger preview"}
             </div>
           }
         />
@@ -258,13 +382,13 @@ export default function IndustryCredits() {
               </div>
             </div>
 
-            <a
-              href="/industry/recovery-score"
+            <Link
+              to="/industry/score"
               className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-white px-4 text-xs font-bold text-emerald-700 shadow-sm transition hover:border-emerald-300 hover:bg-emerald-50"
             >
               View recovery score
               <ArrowRight className="h-4 w-4" strokeWidth={2} />
-            </a>
+            </Link>
           </div>
         </section>
 
@@ -276,7 +400,7 @@ export default function IndustryCredits() {
           <MetricCard
             role="industry"
             label="Recoverable nitrogen"
-            value={`${LATEST_MEASUREMENT.nitrogenMassKgPerDay} kg/day`}
+            value={`${latestMeasurement.nitrogenMassKgPerDay} kg/day`}
             hint={`${nitrogenImprovement >= 0 ? "+" : ""}${nitrogenImprovement.toFixed(
               2
             )} kg/day compared with previous measurement.`}
@@ -286,7 +410,7 @@ export default function IndustryCredits() {
           <MetricCard
             role="industry"
             label="Recovery improvement"
-            value={`+${nitrogenImprovementPercent.toFixed(1)}%`}
+            value={`${nitrogenImprovementPercent >= 0 ? "+" : ""}${nitrogenImprovementPercent.toFixed(1)}%`}
             hint="Improvement in calculated nitrogen mass between the two available measurements."
             icon={<TrendingUp className="h-5 w-5" strokeWidth={1.8} />}
           />
@@ -294,7 +418,7 @@ export default function IndustryCredits() {
           <MetricCard
             role="industry"
             label="Compliance ratio"
-            value={formatPercent(LATEST_MEASUREMENT.complianceRatio)}
+            value={formatPercent(latestMeasurement.complianceRatio)}
             hint={`Improved by ${complianceImprovement.toFixed(
               1
             )} percentage points from the previous reading.`}
@@ -347,12 +471,12 @@ export default function IndustryCredits() {
 
                   <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
                     {formatCurrency(
-                      LATEST_MEASUREMENT.marketValue.afterSubsidy.min
+                      latestMeasurement.marketValue.afterSubsidy.min
                     )}{" "}
                     –
                     <br />
                     {formatCurrency(
-                      LATEST_MEASUREMENT.marketValue.afterSubsidy.max
+                      latestMeasurement.marketValue.afterSubsidy.max
                     )}
                     <span className="ml-1 text-sm font-semibold text-slate-500">
                       /day
@@ -385,12 +509,12 @@ export default function IndustryCredits() {
 
                 <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
                   {formatCurrency(
-                    LATEST_MEASUREMENT.marketValue.beforeSubsidy.min
+                    latestMeasurement.marketValue.beforeSubsidy.min
                   )}{" "}
                   –
                   <br />
                   {formatCurrency(
-                    LATEST_MEASUREMENT.marketValue.beforeSubsidy.max
+                    latestMeasurement.marketValue.beforeSubsidy.max
                   )}
                   <span className="ml-1 text-sm font-semibold text-slate-500">
                     /day
@@ -517,22 +641,22 @@ export default function IndustryCredits() {
           <div className="grid gap-4 lg:grid-cols-3">
             <TrendItem
               label="Nitrogen mass"
-              previous={PREVIOUS_MEASUREMENT.nitrogenMassKgPerDay}
-              latest={LATEST_MEASUREMENT.nitrogenMassKgPerDay}
+              previous={previousMeasurement.nitrogenMassKgPerDay}
+              latest={latestMeasurement.nitrogenMassKgPerDay}
               unit="kg/day"
             />
 
             <TrendItem
               label="Compliance ratio"
-              previous={formatPercent(PREVIOUS_MEASUREMENT.complianceRatio)}
-              latest={formatPercent(LATEST_MEASUREMENT.complianceRatio)}
+              previous={formatPercent(previousMeasurement.complianceRatio)}
+              latest={formatPercent(latestMeasurement.complianceRatio)}
               unit=""
             />
 
             <TrendItem
               label="Effluent volume"
-              previous={PREVIOUS_MEASUREMENT.effluentVolume}
-              latest={LATEST_MEASUREMENT.effluentVolume}
+              previous={previousMeasurement.effluentVolume}
+              latest={latestMeasurement.effluentVolume}
               unit="KLD"
             />
           </div>
@@ -550,7 +674,7 @@ export default function IndustryCredits() {
                   </p>
 
                   <p className="text-xs text-slate-500">
-                    {LATEST_MEASUREMENT.sampleDate}
+                    {latestMeasurement.sampleDate}
                   </p>
                 </div>
               </div>
@@ -558,20 +682,20 @@ export default function IndustryCredits() {
               <div className="mt-5 space-y-2.5">
                 <InfoRow
                   label="Ammoniacal nitrogen"
-                  value={`${LATEST_MEASUREMENT.ammoniacalN} mg/L`}
+                  value={`${latestMeasurement.ammoniacalN} mg/L`}
                   accent
                 />
 
                 <InfoRow
                   label="Calculated nitrogen mass"
-                  value={`${LATEST_MEASUREMENT.nitrogenMassKgPerDay} kg/day`}
+                  value={`${latestMeasurement.nitrogenMassKgPerDay} kg/day`}
                   accent
                 />
 
                 <InfoRow
                   label="Compliance ratio"
                   value={formatPercent(
-                    LATEST_MEASUREMENT.complianceRatio
+                    latestMeasurement.complianceRatio
                   )}
                   accent
                 />
@@ -590,7 +714,7 @@ export default function IndustryCredits() {
                   </p>
 
                   <p className="text-xs text-slate-500">
-                    {PREVIOUS_MEASUREMENT.sampleDate}
+                    {previousMeasurement.sampleDate}
                   </p>
                 </div>
               </div>
@@ -598,18 +722,18 @@ export default function IndustryCredits() {
               <div className="mt-5 space-y-2.5">
                 <InfoRow
                   label="Ammoniacal nitrogen"
-                  value={`${PREVIOUS_MEASUREMENT.ammoniacalN} mg/L`}
+                  value={`${previousMeasurement.ammoniacalN} mg/L`}
                 />
 
                 <InfoRow
                   label="Calculated nitrogen mass"
-                  value={`${PREVIOUS_MEASUREMENT.nitrogenMassKgPerDay} kg/day`}
+                  value={`${previousMeasurement.nitrogenMassKgPerDay} kg/day`}
                 />
 
                 <InfoRow
                   label="Compliance ratio"
                   value={formatPercent(
-                    PREVIOUS_MEASUREMENT.complianceRatio
+                    previousMeasurement.complianceRatio
                   )}
                 />
               </div>
@@ -629,28 +753,28 @@ export default function IndustryCredits() {
             <div className="grid gap-3 sm:grid-cols-2">
               <InfoRow
                 label="Industry sector"
-                value={LATEST_MEASUREMENT.sector}
+                value={latestMeasurement.sector}
               />
 
               <InfoRow
                 label="Recoverable product"
-                value={LATEST_MEASUREMENT.productType}
+                value={latestMeasurement.productType}
                 accent
               />
 
               <InfoRow
                 label="Effluent volume"
-                value={`${LATEST_MEASUREMENT.effluentVolume} ${LATEST_MEASUREMENT.effluentVolumeUnit}`}
+                value={`${latestMeasurement.effluentVolume} ${latestMeasurement.effluentVolumeUnit}`}
               />
 
               <InfoRow
                 label="pH"
-                value={LATEST_MEASUREMENT.ph}
+                value={latestMeasurement.ph}
               />
 
               <InfoRow
                 label="TKN"
-                value={`${LATEST_MEASUREMENT.tkn} mg/L`}
+                value={`${latestMeasurement.tkn} mg/L`}
               />
 
               <InfoRow
@@ -732,8 +856,7 @@ export default function IndustryCredits() {
 
                 <p className="mt-1 text-sm text-slate-500">
                   Industry ID:{" "}
-                  {user?.industryProfile?.industryId ||
-                    "IND-2C219C8FC3FD"}
+                  {user?.industryProfile?.industryId || "Pending assignment"}
                 </p>
 
                 <p className="mt-1 text-xs text-slate-400">
@@ -743,13 +866,13 @@ export default function IndustryCredits() {
               </div>
             </div>
 
-            <a
-              href="/industry/facility-intake"
+            <Link
+              to="/industry/facility-data"
               className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700 hover:shadow-md"
             >
               Manage facility data
               <ArrowRight className="h-4 w-4" strokeWidth={2} />
-            </a>
+            </Link>
           </div>
         </section>
       </div>

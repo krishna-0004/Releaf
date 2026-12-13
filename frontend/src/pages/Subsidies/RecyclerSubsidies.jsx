@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 
 import WorkspaceLayout from "../../components/dashboard/WorkspaceLayout.jsx";
+import { getMyMarketplaceListings } from "../../services/marketplace.service.js";
 
 /* =========================================================
    STATIC DEMO DATA
@@ -591,57 +592,90 @@ export default function RecyclerSubsidies() {
   const [lastChecked, setLastChecked] =
     useState(null);
 
-  const loadSubsidyData = () => {
-    setStatus("loading");
+  const [usingDemoData, setUsingDemoData] =
+    useState(true);
 
-    /*
-      FRONTEND DEMO API SIMULATION
-
-      Later replace this section with Axios, for example:
-
-      const response = await api.get(
-        "/api/subsidies/recycler"
+  const applySubsidyData = async () => {
+    try {
+      const response = await getMyMarketplaceListings({
+        listingType: "recycler_product",
+        status: "active",
+        page: 1,
+        limit: 50,
+      });
+      const liveListings = (response?.items || []).filter(
+        (listing) =>
+          listing?.status === "active" &&
+          listing?.productOffer?.originalQuantityTonnes > 0
       );
 
-      setListings(response.data.data);
-    */
+      if (liveListings.length > 0) {
+        return { activeListings: liveListings, isDemo: false };
+      }
+    } catch {
+      // Fall back to demo listings when no live marketplace listings exist.
+    }
 
-    window.setTimeout(() => {
+    const activeListings = DEMO_LISTINGS.filter(
+      (listing) => listing.status === "active"
+    );
+    return { activeListings, isDemo: true };
+  };
+
+  const loadSubsidyData = async () => {
+    setStatus("loading");
+    try {
+      const { activeListings, isDemo } = await applySubsidyData();
+      setListings(activeListings);
+      setUsingDemoData(isDemo);
+
+      if (activeListings.length > 0) {
+        setSelectedListingId((current) =>
+          current && activeListings.some((listing) => listing._id === current)
+            ? current
+            : activeListings[0]._id
+        );
+        setStatus("success");
+        setLastChecked(new Date());
+      } else {
+        setStatus("empty");
+      }
+    } catch {
+      setStatus("error");
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+
+    async function init() {
       try {
-        const activeListings =
-          DEMO_LISTINGS.filter(
-            (listing) =>
-              listing.status === "active"
-          );
+        const { activeListings, isDemo } = await applySubsidyData();
+        if (!active) return;
 
         setListings(activeListings);
+        setUsingDemoData(isDemo);
 
         if (activeListings.length > 0) {
-          setSelectedListingId(
-            (current) =>
-              current &&
-              activeListings.some(
-                (listing) =>
-                  listing._id === current
-              )
-                ? current
-                : activeListings[0]._id
+          setSelectedListingId((current) =>
+            current && activeListings.some((listing) => listing._id === current)
+              ? current
+              : activeListings[0]._id
           );
-
           setStatus("success");
-
           setLastChecked(new Date());
         } else {
           setStatus("empty");
         }
       } catch {
-        setStatus("error");
+        if (active) setStatus("error");
       }
-    }, 850);
-  };
+    }
 
-  useEffect(() => {
-    loadSubsidyData();
+    init();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const selectedListing = useMemo(
@@ -778,9 +812,21 @@ export default function RecyclerSubsidies() {
           </div>
 
           <div className="flex shrink-0 flex-col items-start gap-2 sm:flex-row sm:items-center">
-            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              Analysis ready
+            <div
+              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold ${
+                usingDemoData
+                  ? "border-amber-200 bg-amber-50 text-amber-800"
+                  : "border-emerald-100 bg-emerald-50 text-emerald-700"
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  usingDemoData ? "bg-amber-500" : "bg-emerald-500"
+                }`}
+              />
+              {usingDemoData
+                ? "Demo data · NBS estimate"
+                : "Demo data · NBS preview from live listings"}
             </div>
 
             {lastChecked ? (

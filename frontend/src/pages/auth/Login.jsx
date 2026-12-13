@@ -1,11 +1,8 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Eye, EyeOff, LockKeyhole, Mail, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 
-import {
-  loginWithEmail,
-  startGoogleLogin,
-} from "../../services/auth.service.js";
+import { startGoogleLogin } from "../../services/auth.service.js";
 
 const ERROR_MESSAGES = Object.freeze({
   google_auth_failed:
@@ -82,82 +79,15 @@ function LeafMark() {
   );
 }
 
-function FieldLabel({ htmlFor, children }) {
-  return (
-    <label
-      htmlFor={htmlFor}
-      className="mb-2 block text-sm font-semibold text-slate-800"
-    >
-      {children}
-    </label>
-  );
-}
-
 export default function Login() {
   const [searchParams] = useSearchParams();
-
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-
-  const [showPassword, setShowPassword] = useState(false);
-
-  const [isEmailSigningIn, setIsEmailSigningIn] = useState(false);
-
   const [isGoogleSigningIn, setIsGoogleSigningIn] = useState(false);
-
   const [formError, setFormError] = useState("");
 
   const queryError = getErrorMessage(searchParams.get("error"));
 
-  const isSigningIn = isEmailSigningIn || isGoogleSigningIn;
-
-  function extractErrorMessage(error) {
-    return (
-      error?.response?.data?.message ||
-      error?.response?.data?.error ||
-      error?.message ||
-      "We could not complete your sign-in. Please try again."
-    );
-  }
-
-  async function handleEmailLogin(event) {
-    event.preventDefault();
-
-    if (isSigningIn) {
-      return;
-    }
-
-    const normalizedEmail = email.trim().toLowerCase();
-
-    if (!normalizedEmail) {
-      setFormError("Please enter your email address.");
-      return;
-    }
-
-    if (!password) {
-      setFormError("Please enter your password.");
-      return;
-    }
-
-    setFormError("");
-    setIsEmailSigningIn(true);
-
-    try {
-      await loginWithEmail({
-        email: normalizedEmail,
-        password,
-      });
-
-      window.location.assign("/auth/callback");
-    } catch (error) {
-      setFormError(extractErrorMessage(error));
-    } finally {
-      setIsEmailSigningIn(false);
-    }
-  }
-
   function handleGoogleLogin() {
-    if (isSigningIn) {
+    if (isGoogleSigningIn) {
       return;
     }
 
@@ -168,7 +98,9 @@ export default function Login() {
       startGoogleLogin();
     } catch (error) {
       setIsGoogleSigningIn(false);
-      setFormError(extractErrorMessage(error));
+      setFormError(
+        error?.message || "We could not complete your sign-in. Please try again.",
+      );
     }
   }
 
@@ -205,7 +137,8 @@ export default function Login() {
               </h1>
 
               <p className="mt-3 max-w-sm text-sm leading-6 text-slate-500 sm:text-[15px]">
-                Sign in to securely access your ReLeaf workspace.
+                Sign in with your verified Google account to access your ReLeaf
+                workspace or begin registration.
               </p>
             </div>
 
@@ -232,171 +165,49 @@ export default function Login() {
               </div>
             )}
 
-            <form onSubmit={handleEmailLogin} className="mt-7 space-y-5">
-              <div>
-                <FieldLabel htmlFor="email">Email address</FieldLabel>
-
-                <div className="relative">
-                  <Mail
-                    aria-hidden="true"
-                    className="pointer-events-none absolute left-3.5 top-1/2 h-4.5 w-4.5 -translate-y-1/2 text-slate-400"
-                    strokeWidth={1.8}
-                  />
-
-                  <input
-                    id="email"
-                    name="email"
-                    type="email"
-                    value={email}
-                    onChange={(event) => {
-                      setEmail(event.target.value);
-                      setFormError("");
-                    }}
-                    placeholder="you@company.com"
-                    autoComplete="email"
-                    disabled={isSigningIn}
-                    className="min-h-12 w-full rounded-xl border border-slate-300 bg-white pl-11 pr-4 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-600/15 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-70"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="mb-2 flex items-center justify-between gap-3">
-                  <FieldLabel htmlFor="password">Password</FieldLabel>
-
-                  <button
-                    type="button"
-                    disabled={isSigningIn}
-                    className="text-xs font-semibold text-emerald-700 transition hover:text-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
-                    onClick={() => {
-                      // Password recovery can be connected here
-                      // when the reset-password flow is implemented.
-                    }}
-                  >
-                    Forgot password?
-                  </button>
-                </div>
-
-                <div className="relative">
-                  <LockKeyhole
-                    aria-hidden="true"
-                    className="pointer-events-none absolute left-3.5 top-1/2 h-4.5 w-4.5 -translate-y-1/2 text-slate-400"
-                    strokeWidth={1.8}
-                  />
-
-                  <input
-                    id="password"
-                    name="password"
-                    type={showPassword ? "text" : "password"}
-                    value={password}
-                    onChange={(event) => {
-                      setPassword(event.target.value);
-                      setFormError("");
-                    }}
-                    placeholder="Enter your password"
-                    autoComplete="current-password"
-                    disabled={isSigningIn}
-                    className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-11 pr-12 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-600/15 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-70"
-                  />
-
-                  <button
-                    type="button"
-                    aria-label={
-                      showPassword ? "Hide password" : "Show password"
-                    }
-                    onClick={() => setShowPassword((current) => !current)}
-                    disabled={isSigningIn}
-                    className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {showPassword ? (
-                      <EyeOff className="h-4 w-4" aria-hidden="true" />
-                    ) : (
-                      <Eye className="h-4 w-4" aria-hidden="true" />
-                    )}
-                  </button>
-                </div>
-              </div>
-
+            <div className="mt-8">
               <button
-                type="submit"
-                disabled={isSigningIn || !email.trim() || !password}
-                aria-busy={isEmailSigningIn}
+                type="button"
+                onClick={handleGoogleLogin}
+                disabled={isGoogleSigningIn}
+                aria-busy={isGoogleSigningIn}
                 className={[
-                  "flex min-h-12 w-full items-center justify-center gap-2.5",
-                  "rounded-xl bg-emerald-600 px-4 py-3",
-                  "text-sm font-bold text-white shadow-sm shadow-emerald-600/20",
+                  "group relative flex min-h-12 w-full items-center justify-center gap-3",
+                  "overflow-hidden rounded-xl border border-slate-300 bg-white px-4 py-3",
+                  "text-sm font-semibold text-slate-800 shadow-sm",
                   "transition-all duration-200",
-                  "hover:-translate-y-0.5 hover:bg-emerald-700 hover:shadow-md",
+                  "hover:-translate-y-0.5 hover:border-slate-400 hover:bg-slate-50 hover:shadow-md",
                   "focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2",
                   "active:translate-y-0",
-                  "disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none disabled:hover:translate-y-0",
+                  "disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:translate-y-0",
                 ].join(" ")}
               >
-                {isEmailSigningIn ? (
-                  <>
-                    <span
-                      aria-hidden="true"
-                      className="h-5 w-5 animate-spin rounded-full border-2 border-emerald-200 border-t-white"
-                    />
-                    Signing in...
-                  </>
-                ) : (
-                  "Sign in"
+                {!isGoogleSigningIn && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-0 -translate-x-full bg-linear-to-r from-transparent via-slate-50 to-transparent transition-transform duration-700 group-hover:translate-x-full"
+                  />
                 )}
+
+                <span className="relative flex items-center justify-center gap-3">
+                  {isGoogleSigningIn ? (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="h-5 w-5 animate-spin rounded-full border-2 border-slate-300 border-t-emerald-600"
+                      />
+
+                      <span>Redirecting to Google...</span>
+                    </>
+                  ) : (
+                    <>
+                      <GoogleIcon />
+                      <span>Continue with Google</span>
+                    </>
+                  )}
+                </span>
               </button>
-            </form>
-
-            <div className="my-7 flex items-center gap-3">
-              <div className="h-px flex-1 bg-slate-200" />
-
-              <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
-                Or continue with
-              </span>
-
-              <div className="h-px flex-1 bg-slate-200" />
             </div>
-
-            <button
-              type="button"
-              onClick={handleGoogleLogin}
-              disabled={isSigningIn}
-              aria-busy={isGoogleSigningIn}
-              className={[
-                "group relative flex min-h-12 w-full items-center justify-center gap-3",
-                "overflow-hidden rounded-xl border border-slate-300 bg-white px-4 py-3",
-                "text-sm font-semibold text-slate-800 shadow-sm",
-                "transition-all duration-200",
-                "hover:-translate-y-0.5 hover:border-slate-400 hover:bg-slate-50 hover:shadow-md",
-                "focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2",
-                "active:translate-y-0",
-                "disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:translate-y-0",
-              ].join(" ")}
-            >
-              {!isGoogleSigningIn && (
-                <span
-                  aria-hidden="true"
-                  className="absolute inset-0 -translate-x-full bg-linear-to-r from-transparent via-slate-50 to-transparent transition-transform duration-700 group-hover:translate-x-full"
-                />
-              )}
-
-              <span className="relative flex items-center justify-center gap-3">
-                {isGoogleSigningIn ? (
-                  <>
-                    <span
-                      aria-hidden="true"
-                      className="h-5 w-5 animate-spin rounded-full border-2 border-slate-300 border-t-emerald-600"
-                    />
-
-                    <span>Redirecting to Google...</span>
-                  </>
-                ) : (
-                  <>
-                    <GoogleIcon />
-                    <span>Continue with Google</span>
-                  </>
-                )}
-              </span>
-            </button>
 
             <div className="mt-7 flex items-center justify-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">
               <ShieldCheck
@@ -404,20 +215,20 @@ export default function Login() {
                 strokeWidth={2}
                 aria-hidden="true"
               />
-              Secure authentication
+              Google OAuth 2.0 authentication
             </div>
 
             <div className="mt-4 rounded-2xl border border-slate-100 bg-slate-50/70 px-4 py-3.5">
               <p className="text-center text-xs leading-5 text-slate-500">
-                Your credentials are securely handled by ReLeaf. Access depends
-                on your ReLeaf account status.
+                New organizations are guided through registration after Google
+                sign-in. Approved accounts enter their role workspace directly.
               </p>
             </div>
           </div>
         </div>
 
         <p className="mt-5 text-center text-[11px] text-slate-400">
-          © {new Date().getFullYear()} ReLeaf · Secure environmental marketplace
+          © {new Date().getFullYear()} ReLeaf · Sustainable environmental recovery
           platform
         </p>
       </section>

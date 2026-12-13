@@ -18,6 +18,11 @@ export const api = axios.create({
 });
 
 let accessToken = null;
+let unauthorizedRefreshHandler = null;
+
+export function setUnauthorizedRefreshHandler(handler) {
+  unauthorizedRefreshHandler = typeof handler === "function" ? handler : null;
+}
 
 export function setAccessToken(token) {
   accessToken = typeof token === "string" && token.trim() ? token.trim() : null;
@@ -79,6 +84,40 @@ api.interceptors.request.use(
   (error) => Promise.reject(error),
 );
 
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const originalRequest = error?.config;
+    const status = error?.response?.status;
+    const url = String(originalRequest?.url || "");
+
+    const isAuthRefreshOrLogout =
+      url.includes("/auth/refresh") || url.includes("/auth/logout");
+
+    if (
+      status === 401 &&
+      originalRequest &&
+      !originalRequest._retry &&
+      !isAuthRefreshOrLogout &&
+      unauthorizedRefreshHandler
+    ) {
+      originalRequest._retry = true;
+      try {
+        const nextToken = await unauthorizedRefreshHandler();
+        if (nextToken) {
+          originalRequest.headers = originalRequest.headers || {};
+          originalRequest.headers.Authorization = `Bearer ${nextToken}`;
+          return api(originalRequest);
+        }
+      } catch {
+        // Fall through and reject the original error.
+      }
+    }
+
+    return Promise.reject(error);
+  },
+);
+
 export function normalizeApiError(
   error,
   fallbackMessage = "Something went wrong. Please try again.",
@@ -104,15 +143,13 @@ export function normalizeApiError(
     null;
 
   if (validationErrors) {
-    console.group("❌ API VALIDATION ERRORS");
-
-    console.log("Status:", response?.status);
-
-    console.log("Response:", responseData);
-
-    console.log("Validation errors:", validationErrors);
-
-    console.groupEnd();
+    if (import.meta.env.DEV) {
+      console.group("❌ API VALIDATION ERRORS");
+      console.log("Status:", response?.status);
+      console.log("Response:", responseData);
+      console.log("Validation errors:", validationErrors);
+      console.groupEnd();
+    }
 
     if (Array.isArray(validationErrors) && validationErrors.length > 0) {
       const firstError = validationErrors[0];

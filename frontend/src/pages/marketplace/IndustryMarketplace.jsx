@@ -1,55 +1,45 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
-  BadgeCheck,
   Building2,
   CheckCircle2,
   CircleAlert,
-  Clock3,
-  Eye,
   Factory,
   FlaskConical,
-  Leaf,
+  Handshake,
   LoaderCircle,
   PackagePlus,
   RefreshCw,
   Search,
-  ShieldCheck,
-  ShoppingBag,
   Sparkles,
   Trash2,
-  UserRound,
-  X,
   XCircle,
 } from "lucide-react";
 
-import { useEffect, useMemo, useState } from "react";
-
 import WorkspaceLayout from "../../components/dashboard/WorkspaceLayout.jsx";
-
 import {
+  EmptyState,
+  MetricCard,
   PageHeader,
   SectionCard,
 } from "../../components/dashboard/DashboardPrimitives.jsx";
-
+import { getIndustryMeasurements } from "../../services/intake.service.js";
 import {
-  cancelIndustryDeal,
-  createIndustryDealRequest,
-  createIndustryListing,
-  getIndustryMarketplaceData,
-  removeIndustryListing,
+  acceptMarketplaceDeal,
+  cancelMarketplaceDeal,
+  closeMarketplaceListing,
+  createIndustryWasteListing,
+  createMarketplaceDeal,
+  getListingMatches,
+  getMyMarketplaceDeals,
+  getMyMarketplaceListings,
 } from "../../services/marketplace.service.js";
+import { useAuth } from "../../context/AuthContext.jsx";
 
 function formatDate(value) {
-  if (!value) {
-    return "—";
-  }
-
+  if (!value) return "—";
   const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return "—";
-  }
-
+  if (Number.isNaN(date.getTime())) return "—";
   return new Intl.DateTimeFormat("en-IN", {
     day: "2-digit",
     month: "short",
@@ -58,10 +48,7 @@ function formatDate(value) {
 }
 
 function formatCurrency(value) {
-  if (typeof value !== "number") {
-    return "—";
-  }
-
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",
@@ -69,1060 +56,550 @@ function formatCurrency(value) {
   }).format(value);
 }
 
-function formatProduct(value) {
-  if (!value) {
-    return "—";
-  }
-
-  return value
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
-function MarketplaceMetric({
-  icon: Icon,
-  label,
-  value,
-  description,
-  accent = "emerald",
-}) {
-  const styles = {
-    emerald: "bg-emerald-50 text-emerald-600 border-emerald-100",
-
-    sky: "bg-sky-50 text-sky-600 border-sky-100",
-
-    violet: "bg-violet-50 text-violet-600 border-violet-100",
-
-    amber: "bg-amber-50 text-amber-600 border-amber-100",
-  };
-
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
-            {label}
-          </p>
-
-          <p className="mt-2 text-3xl font-bold text-slate-950">{value}</p>
-        </div>
-
-        <div
-          className={[
-            "flex h-11 w-11 items-center justify-center rounded-xl border",
-            styles[accent],
-          ].join(" ")}
-        >
-          <Icon className="h-5 w-5" />
-        </div>
-      </div>
-
-      <p className="mt-3 text-xs leading-5 text-slate-500">{description}</p>
-    </div>
-  );
-}
-
-function StatusBadge({ status }) {
-  const config = {
-    matched: {
-      label: "Recycler matched",
-      className: "border-emerald-200 bg-emerald-50 text-emerald-700",
-      icon: CheckCircle2,
-    },
-
-    searching: {
-      label: "Finding recycler",
-      className: "border-amber-200 bg-amber-50 text-amber-700",
-      icon: Search,
-    },
-
-    published: {
-      label: "Published",
-      className: "border-sky-200 bg-sky-50 text-sky-700",
-      icon: ShoppingBag,
-    },
-  };
-
-  const current = config[status] || config.published;
-
-  const Icon = current.icon;
-
-  return (
-    <span
-      className={[
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1",
-        "text-[10px] font-bold uppercase tracking-wide",
-        current.className,
-      ].join(" ")}
-    >
-      <Icon className="h-3.5 w-3.5" />
-
-      {current.label}
-    </span>
-  );
-}
-
-function DealStatus({ status }) {
-  const config = {
-    pending_recycler: {
-      label: "Waiting for recycler",
-      className: "border-amber-200 bg-amber-50 text-amber-700",
-      icon: Clock3,
-    },
-
-    accepted: {
-      label: "Deal accepted",
-      className: "border-emerald-200 bg-emerald-50 text-emerald-700",
-      icon: CheckCircle2,
-    },
-
-    declined: {
-      label: "Deal declined",
-      className: "border-red-200 bg-red-50 text-red-700",
-      icon: CircleAlert,
-    },
-
-    cancelled: {
-      label: "Request cancelled",
-      className: "border-slate-200 bg-slate-100 text-slate-600",
-      icon: XCircle,
-    },
-  };
-
-  const current = config[status];
-
-  if (!current) {
-    return null;
-  }
-
-  const Icon = current.icon;
-
-  return (
-    <span
-      className={[
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1",
-        "text-[10px] font-bold uppercase tracking-wide",
-        current.className,
-      ].join(" ")}
-    >
-      <Icon className="h-3.5 w-3.5" />
-
-      {current.label}
-    </span>
-  );
-}
-
-function MeasurementValue({ label, value, suffix }) {
-  return (
-    <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-3">
-      <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400">
-        {label}
-      </p>
-
-      <p className="mt-1 text-sm font-bold text-slate-900">
-        {value}
-
-        {suffix && (
-          <span className="ml-1 text-[10px] font-medium text-slate-500">
-            {suffix}
-          </span>
-        )}
-      </p>
-    </div>
-  );
-}
-
-function FeedbackMessage({ feedback, onClose }) {
-  if (!feedback) {
-    return null;
-  }
-
-  const isSuccess = feedback.type === "success";
-
-  return (
-    <div
-      className={[
-        "flex items-start justify-between gap-4 rounded-2xl border px-4 py-3.5",
-        isSuccess
-          ? "border-emerald-100 bg-emerald-50 text-emerald-800"
-          : "border-red-100 bg-red-50 text-red-700",
-      ].join(" ")}
-    >
-      <div className="flex items-start gap-3">
-        {isSuccess ? (
-          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
-        ) : (
-          <CircleAlert className="mt-0.5 h-5 w-5 shrink-0" />
-        )}
-
-        <p className="text-sm font-semibold">{feedback.message}</p>
-      </div>
-
-      <button type="button" onClick={onClose} className="shrink-0">
-        <X className="h-4 w-4" />
-      </button>
-    </div>
-  );
-}
-
-function RecyclerProfileModal({ recycler, onClose }) {
-  if (!recycler) {
-    return null;
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4">
-      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-3xl bg-white shadow-2xl">
-        <div className="flex items-start justify-between border-b border-slate-100 p-6">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-sky-600">
-              Matched recycler
-            </p>
-
-            <h2 className="mt-2 text-xl font-bold text-slate-950">
-              {recycler.companyName}
-            </h2>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-xl p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <div className="space-y-5 p-6">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <ProfileValue
-              label="Contact person"
-              value={recycler.contactPerson}
-            />
-
-            <ProfileValue label="Email" value={recycler.email} />
-
-            <ProfileValue label="Phone" value={recycler.phone} />
-
-            <ProfileValue
-              label="Processing capacity"
-              value={
-                recycler.processingCapacity
-                  ? `${recycler.processingCapacity.value} ${recycler.processingCapacity.unit.toUpperCase()}`
-                  : "—"
-              }
-            />
-          </div>
-
-          <div>
-            <p className="text-xs font-bold text-slate-700">
-              Recovery technologies
-            </p>
-
-            <div className="mt-3 flex flex-wrap gap-2">
-              {(recycler.recoveryTechnologies || []).map((technology) => (
-                <span
-                  key={technology}
-                  className="rounded-full bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-700"
-                >
-                  {formatProduct(technology)}
-                </span>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-slate-50 p-4">
-            <p className="text-xs font-bold text-slate-700">Location</p>
-
-            <p className="mt-2 text-sm leading-6 text-slate-500">
-              {recycler.location || "—"}
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ProfileValue({ label, value }) {
-  return (
-    <div className="rounded-xl border border-slate-100 p-4">
-      <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
-        {label}
-      </p>
-
-      <p className="mt-2 wrap-break-word text-sm font-semibold text-slate-800">
-        {value || "—"}
-      </p>
-    </div>
-  );
-}
-
-function RemoveListingModal({ listing, onClose, onConfirm, loading }) {
-  if (!listing) {
-    return null;
-  }
-
-  return (
-    <div className="fixed inset-0 z-60 flex items-center justify-center bg-slate-950/40 p-4">
-      <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-red-50 text-red-600">
-          <AlertTriangle className="h-6 w-6" />
-        </div>
-
-        <h2 className="mt-5 text-lg font-bold text-slate-950">
-          Remove marketplace listing?
-        </h2>
-
-        <p className="mt-2 text-sm leading-6 text-slate-500">
-          This will remove this measurement from the marketplace. You can
-          publish the measurement again later.
-        </p>
-
-        <div className="mt-5 rounded-2xl bg-slate-50 p-4">
-          <p className="text-sm font-bold text-slate-900">
-            {listing.listing?.materialName}
-          </p>
-
-          <p className="mt-1 text-xs text-slate-500">
-            Sample {formatDate(listing.measurement?.sampleDate)}
-          </p>
-        </div>
-
-        <div className="mt-6 flex justify-end gap-3">
-          <button
-            type="button"
-            disabled={loading}
-            onClick={onClose}
-            className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
-          >
-            Keep listing
-          </button>
-
-          <button
-            type="button"
-            disabled={loading}
-            onClick={onConfirm}
-            className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-red-700 disabled:opacity-60"
-          >
-            {loading && <LoaderCircle className="h-4 w-4 animate-spin" />}
-            Remove listing
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ListingCard({
-  listing,
-  recycler,
-  onViewRecycler,
-  onCreateDeal,
-  onCancelDeal,
-  onRemove,
-  busy,
-}) {
-  const measurement = listing.measurement;
-
-  const valueRange =
-    measurement?.score?.marketValue?.estimatedGrossValuePerDayAfterSubsidy;
-
-  const deal = listing.deal;
-
-  return (
-    <article className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md">
-      <div className="flex flex-col gap-5 p-5 xl:flex-row xl:items-start xl:justify-between">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge status={listing.status} />
-
-            <span className="text-xs text-slate-400">
-              Sample {formatDate(measurement?.sampleDate)}
-            </span>
-          </div>
-
-          <h3 className="mt-4 text-base font-bold text-slate-950">
-            {listing.listing?.materialName}
-          </h3>
-
-          <p className="mt-1 text-sm text-slate-500">
-            {listing.listing?.productPotential} recovery opportunity
-          </p>
-        </div>
-
-        <div className="grid w-full grid-cols-2 gap-3 sm:grid-cols-4 xl:w-155">
-          <MeasurementValue
-            label="Nitrogen mass"
-            value={measurement?.score?.nitrogenMassKgPerDay ?? "—"}
-            suffix="kg/day"
-          />
-
-          <MeasurementValue
-            label="Ammoniacal N"
-            value={measurement?.readings?.ammoniacalN ?? "—"}
-            suffix="mg/L"
-          />
-
-          <MeasurementValue
-            label="Volume"
-            value={measurement?.readings?.effluentVolume ?? "—"}
-            suffix={measurement?.readings?.effluentVolumeUnit?.toUpperCase()}
-          />
-
-          <MeasurementValue
-            label="Estimated value"
-            value={
-              valueRange
-                ? `${formatCurrency(valueRange.min)} – ${formatCurrency(
-                    valueRange.max,
-                  )}`
-                : "—"
-            }
-          />
-        </div>
-      </div>
-
-      {listing.status === "matched" && recycler && (
-        <div className="border-t border-emerald-100 bg-emerald-50/50 p-5">
-          <div className="flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
-            <div className="flex items-start gap-3">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-emerald-600 shadow-sm">
-                <Factory className="h-5 w-5" />
-              </div>
-
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-sm font-bold text-slate-900">
-                    {recycler.companyName}
-                  </p>
-
-                  <BadgeCheck className="h-4 w-4 text-emerald-600" />
-                </div>
-
-                <p className="mt-1 text-xs text-slate-500">
-                  Matched through{" "}
-                  {formatProduct(listing.match?.compatibility?.technology)}
-                </p>
-
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <span className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-600">
-                    {recycler.contactPerson}
-                  </span>
-
-                  {recycler.processingCapacity && (
-                    <span className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-600">
-                      {recycler.processingCapacity.value}{" "}
-                      {recycler.processingCapacity.unit.toUpperCase()}
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={onViewRecycler}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
-              >
-                <Eye className="h-4 w-4" />
-                View profile
-              </button>
-
-              {!deal && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onCreateDeal(listing.id)}
-                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:opacity-60"
-                >
-                  {busy ? (
-                    <LoaderCircle className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Leaf className="h-4 w-4" />
-                  )}
-                  Create deal
-                </button>
-              )}
-
-              {deal && (
-                <>
-                  <DealStatus status={deal.status} />
-
-                  {deal.status === "pending_recycler" && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => onCancelDeal(deal.id)}
-                      className="inline-flex items-center gap-2 rounded-xl border border-red-100 bg-red-50 px-4 py-2.5 text-xs font-bold text-red-600 transition hover:bg-red-100 disabled:opacity-60"
-                    >
-                      {busy ? (
-                        <LoaderCircle className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <XCircle className="h-4 w-4" />
-                      )}
-                      Cancel request
-                    </button>
-                  )}
-
-                  {(deal.status === "declined" ||
-                    deal.status === "cancelled") && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => onCreateDeal(listing.id)}
-                      className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:opacity-60"
-                    >
-                      Create new deal
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      <div className="flex justify-end border-t border-slate-100 px-5 py-3">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onRemove}
-          className="inline-flex items-center gap-2 rounded-xl border border-red-100 bg-red-50 px-3.5 py-2 text-xs font-bold text-red-600 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {busy ? (
-            <LoaderCircle className="h-4 w-4 animate-spin" />
-          ) : (
-            <Trash2 className="h-4 w-4" />
-          )}
-          Remove listing
-        </button>
-      </div>
-    </article>
-  );
-}
-
-function AvailableMeasurementCard({ measurement, onPublish, publishing }) {
-  return (
-    <article className="flex flex-col gap-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:shadow-md xl:flex-row xl:items-center xl:justify-between">
-      <div>
-        <div className="flex items-center gap-2">
-          <FlaskConical className="h-4 w-4 text-emerald-600" />
-
-          <span className="text-xs font-semibold text-slate-500">
-            Verified laboratory measurement
-          </span>
-        </div>
-
-        <h3 className="mt-3 text-sm font-bold text-slate-950">
-          {formatProduct(measurement.sector)} measurement
-        </h3>
-
-        <p className="mt-1 text-xs text-slate-500">
-          Sample {formatDate(measurement.sampleDate)}
-        </p>
-      </div>
-
-      <button
-        type="button"
-        disabled={publishing}
-        onClick={() => onPublish(measurement.id)}
-        className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:opacity-60"
-      >
-        {publishing ? (
-          <LoaderCircle className="h-4 w-4 animate-spin" />
-        ) : (
-          <PackagePlus className="h-4 w-4" />
-        )}
-        Publish listing
-      </button>
-    </article>
-  );
-}
-
-function EmptyState({ title, description }) {
-  return (
-    <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 px-6 py-16 text-center">
-      <ShoppingBag className="mx-auto h-10 w-10 text-slate-300" />
-
-      <h3 className="mt-4 text-sm font-bold text-slate-900">{title}</h3>
-
-      <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-500">
-        {description}
-      </p>
-    </div>
-  );
+function humanize(value) {
+  if (!value) return "—";
+  return String(value)
+    .replaceAll("_", " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 export default function IndustryMarketplace() {
-  const [loading, setLoading] = useState(true);
-
-  const [refreshing, setRefreshing] = useState(false);
-
+  const { user } = useAuth();
   const [measurements, setMeasurements] = useState([]);
-
   const [listings, setListings] = useState([]);
-
-  const [recycler, setRecycler] = useState(null);
-
-  const [activeTab, setActiveTab] = useState("available");
-
-  const [publishing, setPublishing] = useState(false);
-
-  const [actionId, setActionId] = useState(null);
-
-  const [selectedRecycler, setSelectedRecycler] = useState(null);
-
-  const [listingToRemove, setListingToRemove] = useState(null);
-
+  const [deals, setDeals] = useState([]);
+  const [matchesByListing, setMatchesByListing] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [busyKey, setBusyKey] = useState("");
+  const [error, setError] = useState("");
   const [feedback, setFeedback] = useState(null);
 
-  const loadMarketplace = async ({ showRefresh = false } = {}) => {
+  const loadData = useCallback(async () => {
+    setError("");
     try {
-      if (showRefresh) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-      }
+      const [measurementRes, listingRes, dealRes] = await Promise.all([
+        getIndustryMeasurements({ page: 1, limit: 50 }),
+        getMyMarketplaceListings({ page: 1, limit: 50 }),
+        getMyMarketplaceDeals({ page: 1, limit: 50 }),
+      ]);
 
-      const data = await getIndustryMarketplaceData();
-
-      setMeasurements(data.measurements || []);
-
-      setListings(data.listings || []);
-
-      setRecycler(data.recycler || null);
-    } catch (error) {
-      setFeedback({
-        type: "error",
-
-        message: error?.message || "Unable to load marketplace information.",
-      });
+      setMeasurements(measurementRes?.items || []);
+      setListings(
+        (listingRes?.items || []).filter(
+          (item) => item.listingType === "industry_waste",
+        ),
+      );
+      setDeals(dealRes?.items || []);
+    } catch (err) {
+      setError(err?.message || "Unable to load marketplace data.");
     } finally {
       setLoading(false);
-
-      setRefreshing(false);
     }
-  };
-
-  useEffect(() => {
-    loadMarketplace();
-
-    const handleUpdate = () => {
-      loadMarketplace({
-        showRefresh: true,
-      });
-    };
-
-    window.addEventListener("releaf-marketplace-updated", handleUpdate);
-
-    return () => {
-      window.removeEventListener("releaf-marketplace-updated", handleUpdate);
-    };
   }, []);
 
-  const availableMeasurements = useMemo(() => {
-    const listedIds = new Set(listings.map((listing) => listing.measurementId));
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadData();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadData]);
 
-    return measurements.filter((measurement) => !listedIds.has(measurement.id));
-  }, [measurements, listings]);
+  const listedMeasurementIds = useMemo(() => {
+    const activeStatuses = new Set([
+      "draft",
+      "active",
+      "partially_matched",
+      "matched",
+      "paused",
+    ]);
+    return new Set(
+      listings
+        .filter((l) => activeStatuses.has(l.status))
+        .map((l) => String(l.wasteOffer?.measurementId))
+        .filter(Boolean),
+    );
+  }, [listings]);
 
-  const matchedListings = listings.filter(
-    (listing) => listing.status === "matched",
-  ).length;
+  const scoredMeasurements = useMemo(
+    () => measurements.filter((m) => m.scoreStatus === "completed"),
+    [measurements],
+  );
 
-  const activeDeals = listings.filter(
-    (listing) =>
-      listing.deal?.status === "pending_recycler" ||
-      listing.deal?.status === "accepted",
-  ).length;
-
-  const handlePublish = async (measurementId) => {
+  async function handlePublishMeasurement(measurementId) {
+    setBusyKey(`publish-${measurementId}`);
+    setFeedback(null);
     try {
-      setPublishing(true);
-
-      await createIndustryListing(measurementId);
-
-      await loadMarketplace();
-
-      setActiveTab("listings");
-
+      await createIndustryWasteListing(measurementId);
       setFeedback({
         type: "success",
-
-        message:
-          "Measurement published successfully and is ready for recycler matching.",
+        message: "Waste stream published to the marketplace.",
       });
-
-      window.dispatchEvent(new Event("releaf-marketplace-updated"));
-    } catch (error) {
+      await loadData();
+    } catch (err) {
       setFeedback({
         type: "error",
-
-        message: error?.message || "Unable to publish this listing.",
+        message: err?.message || "Unable to publish waste listing.",
       });
     } finally {
-      setPublishing(false);
+      setBusyKey("");
     }
-  };
+  }
 
-  const handleCreateDeal = async (listingId) => {
+  async function handleFindMatches(listingId) {
+    setBusyKey(`match-${listingId}`);
+    setFeedback(null);
     try {
-      setActionId(listingId);
+      const result = await getListingMatches(listingId);
+      setMatchesByListing((prev) => ({
+        ...prev,
+        [listingId]: result?.matches || [],
+      }));
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message: err?.message || "Unable to find compatible recyclers.",
+      });
+    } finally {
+      setBusyKey("");
+    }
+  }
 
-      await createIndustryDealRequest(listingId);
+  async function handleCreateDeal(sourceListing, matchItem) {
+    const targetListing = matchItem.listing;
+    const quantityKg = Math.min(
+      Number(sourceListing.wasteOffer?.remainingQuantityKgPerDay || 0),
+      Number(targetListing.processingOffer?.remainingCapacityKgPerDay || 0),
+    );
+    const pricePerKg = Number(
+      targetListing.processingOffer?.offeredPricePerKg ?? 0,
+    );
 
-      await loadMarketplace();
-
+    setBusyKey(`deal-${targetListing._id}`);
+    setFeedback(null);
+    try {
+      await createMarketplaceDeal({
+        dealType: "industry_recycler",
+        sourceListingId: sourceListing._id,
+        targetListingId: targetListing._id,
+        quantityKg,
+        pricePerKg,
+      });
       setFeedback({
         type: "success",
-
         message: "Deal request sent to the matched recycler.",
       });
-
-      window.dispatchEvent(new Event("releaf-marketplace-updated"));
-    } catch (error) {
+      await loadData();
+    } catch (err) {
       setFeedback({
         type: "error",
-
-        message: error?.message || "Unable to create the deal.",
+        message: err?.message || "Unable to create deal.",
       });
     } finally {
-      setActionId(null);
+      setBusyKey("");
     }
-  };
+  }
 
-  const handleCancelDeal = async (dealId) => {
+  async function handleCloseListing(listingId) {
+    setBusyKey(`close-${listingId}`);
+    setFeedback(null);
     try {
-      setActionId(dealId);
-
-      await cancelIndustryDeal(dealId);
-
-      await loadMarketplace();
-
-      setFeedback({
-        type: "success",
-
-        message: "Deal request cancelled successfully.",
-      });
-
-      window.dispatchEvent(new Event("releaf-marketplace-updated"));
-    } catch (error) {
+      await closeMarketplaceListing(listingId);
+      setFeedback({ type: "success", message: "Marketplace listing closed." });
+      await loadData();
+    } catch (err) {
       setFeedback({
         type: "error",
-
-        message: error?.message || "Unable to cancel the deal request.",
+        message: err?.message || "Unable to close listing.",
       });
     } finally {
-      setActionId(null);
+      setBusyKey("");
     }
-  };
+  }
 
-  const confirmRemoveListing = async () => {
-    if (!listingToRemove?.id) {
-      return;
-    }
-
-    const listingId = listingToRemove.id;
-
+  async function handleDealAction(dealId, action) {
+    setBusyKey(`deal-action-${dealId}`);
+    setFeedback(null);
     try {
-      setActionId(listingId);
-
-      /*
-          Optimistic UI update.
-
-          The card disappears immediately.
-        */
-      setListings((current) =>
-        current.filter((listing) => listing.id !== listingId),
-      );
-
-      /*
-          Important:
-          Close modal only after
-          local state is updated.
-        */
-      setListingToRemove(null);
-
-      await removeIndustryListing(listingId);
-
-      setFeedback({
-        type: "success",
-
-        message:
-          "Marketplace listing removed successfully. The measurement is now available to publish again.",
-      });
-
-      /*
-          Notify other marketplace screens.
-        */
-      window.dispatchEvent(new Event("releaf-marketplace-updated"));
-
-      /*
-          Final synchronization
-          with localStorage/service.
-        */
-      await loadMarketplace();
-
-      setActiveTab("available");
-    } catch (error) {
-      /*
-          If something fails,
-          reload original data.
-        */
-      await loadMarketplace();
-
+      if (action === "accept") {
+        await acceptMarketplaceDeal(dealId);
+        setFeedback({ type: "success", message: "Deal accepted." });
+      } else if (action === "cancel") {
+        await cancelMarketplaceDeal(dealId, "Cancelled by industry");
+        setFeedback({ type: "success", message: "Deal cancelled." });
+      }
+      await loadData();
+    } catch (err) {
       setFeedback({
         type: "error",
-
-        message: error?.message || "Unable to remove the listing.",
+        message: err?.message || "Unable to update deal.",
       });
     } finally {
-      setActionId(null);
+      setBusyKey("");
     }
-  };
+  }
+
+  const activeListings = listings.filter((l) =>
+    ["active", "partially_matched"].includes(l.status),
+  );
+  const currentUserId = String(user?.id || user?._id || "");
 
   return (
     <WorkspaceLayout role="industry">
-      <div className="space-y-6 pb-10">
+      <div className="space-y-6">
         <PageHeader
-          eyebrow="Industry marketplace"
-          title="Recovery opportunities"
-          description="Publish verified facility measurements, connect with compatible recyclers and manage your recovery deals."
+          eyebrow="Stage 1 · Industry ↔ Recycler"
+          title="Industry Waste Marketplace"
+          description="Publish completed nitrogen-scored effluent streams, inspect rule-based recycler matches, and manage recovery deals."
           action={
             <button
               type="button"
-              disabled={refreshing}
-              onClick={() =>
-                loadMarketplace({
-                  showRefresh: true,
-                })
-              }
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+              onClick={loadData}
+              disabled={loading}
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50"
             >
-              <RefreshCw
-                className={["h-4 w-4", refreshing ? "animate-spin" : ""].join(
-                  " ",
-                )}
-              />
+              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
               Refresh
             </button>
           }
         />
 
-        <FeedbackMessage
-          feedback={feedback}
-          onClose={() => setFeedback(null)}
-        />
-
-        {/* LOCAL MARKETPLACE SUMMARY */}
-
-        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <MarketplaceMetric
-            icon={FlaskConical}
-            label="Measurements"
-            value={loading ? "—" : measurements.length}
-            description="Verified measurements available in this marketplace."
-            accent="emerald"
-          />
-
-          <MarketplaceMetric
-            icon={ShoppingBag}
-            label="Published"
-            value={loading ? "—" : listings.length}
-            description="Recovery opportunities currently listed."
-            accent="sky"
-          />
-
-          <MarketplaceMetric
-            icon={Sparkles}
-            label="Matched"
-            value={loading ? "—" : matchedListings}
-            description="Listings connected with a compatible recycler."
-            accent="violet"
-          />
-
-          <MarketplaceMetric
-            icon={Leaf}
-            label="Active deals"
-            value={loading ? "—" : activeDeals}
-            description="Marketplace requests currently in progress."
-            accent="amber"
-          />
-        </section>
-
-        <SectionCard
-          title="How the marketplace works"
-          description="Move from verified measurement data to recycler matching and a recovery deal."
-        >
-          <div className="grid gap-4 md:grid-cols-3">
-            <WorkflowCard
-              number="01"
-              title="Verified measurement"
-              description="A laboratory measurement provides the data used to evaluate recovery potential."
-              icon={FlaskConical}
-            />
-
-            <WorkflowCard
-              number="02"
-              title="Publish opportunity"
-              description="Publish an eligible measurement so ReLeaf can prepare it for marketplace activity."
-              icon={ShoppingBag}
-            />
-
-            <WorkflowCard
-              number="03"
-              title="Match & deal"
-              description="Review a compatible recycler and start a recovery deal when ready."
-              icon={Factory}
-            />
-          </div>
-        </SectionCard>
-
-        <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex flex-col gap-4 border-b border-slate-100 px-5 py-5 lg:flex-row lg:items-center lg:justify-between">
-            <div>
-              <h2 className="text-lg font-bold text-slate-950">
-                Marketplace activity
-              </h2>
-
-              <p className="mt-1 text-sm text-slate-500">
-                Manage available measurements and published recovery
-                opportunities.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
-              <Building2 className="h-4 w-4 text-emerald-600" />
-              Facility marketplace
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 px-5 py-4">
-            <div className="flex rounded-xl bg-slate-100 p-1">
-              <button
-                type="button"
-                onClick={() => setActiveTab("available")}
-                className={[
-                  "rounded-lg px-4 py-2 text-xs font-bold transition",
-                  activeTab === "available"
-                    ? "bg-white text-slate-900 shadow-sm"
-                    : "text-slate-500",
-                ].join(" ")}
-              >
-                Ready to list
-                <span className="ml-2 rounded-full bg-slate-100 px-1.5 py-0.5">
-                  {availableMeasurements.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab("listings")}
-                className={[
-                  "rounded-lg px-4 py-2 text-xs font-bold transition",
-                  activeTab === "listings"
-                    ? "bg-white text-slate-900 shadow-sm"
-                    : "text-slate-500",
-                ].join(" ")}
-              >
-                My listings
-                <span className="ml-2 rounded-full bg-slate-100 px-1.5 py-0.5">
-                  {listings.length}
-                </span>
-              </button>
-            </div>
-
-            {activeTab === "listings" && (
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
-                <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                Manage your published opportunities
-              </div>
-            )}
-          </div>
-
-          <div className="p-5">
-            {loading ? (
-              <div className="flex justify-center py-20">
-                <LoaderCircle className="h-8 w-8 animate-spin text-emerald-600" />
-              </div>
-            ) : activeTab === "available" ? (
-              availableMeasurements.length > 0 ? (
-                <div className="space-y-4">
-                  {availableMeasurements.map((measurement) => (
-                    <AvailableMeasurementCard
-                      key={measurement.id}
-                      measurement={measurement}
-                      publishing={publishing}
-                      onPublish={handlePublish}
-                    />
-                  ))}
-                </div>
+        {feedback && (
+          <div
+            role="alert"
+            className={`flex items-center justify-between gap-3 rounded-2xl border p-4 text-sm font-medium ${
+              feedback.type === "success"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : "border-red-200 bg-red-50 text-red-700"
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              {feedback.type === "success" ? (
+                <CheckCircle2 className="h-5 w-5 shrink-0" />
               ) : (
-                <EmptyState
-                  title="All measurements are currently listed"
-                  description="Remove a listing or wait for a new verified laboratory measurement to appear here."
-                />
-              )
-            ) : listings.length > 0 ? (
-              <div className="space-y-4">
-                {listings.map((listing) => (
-                  <ListingCard
-                    key={listing.id}
-                    listing={listing}
-                    recycler={recycler}
-                    busy={
-                      actionId === listing.id || actionId === listing.deal?.id
-                    }
-                    onViewRecycler={() => setSelectedRecycler(recycler)}
-                    onCreateDeal={handleCreateDeal}
-                    onCancelDeal={handleCancelDeal}
-                    onRemove={() => setListingToRemove(listing)}
-                  />
-                ))}
-              </div>
-            ) : (
-              <EmptyState
-                title="No marketplace listings yet"
-                description="Publish a verified facility measurement to start marketplace activity."
-              />
-            )}
+                <CircleAlert className="h-5 w-5 shrink-0" />
+              )}
+              <span>{feedback.message}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFeedback(null)}
+              className="text-xs font-bold underline"
+            >
+              Dismiss
+            </button>
           </div>
-        </section>
-      </div>
+        )}
 
-      <RecyclerProfileModal
-        recycler={selectedRecycler}
-        onClose={() => setSelectedRecycler(null)}
-      />
+        {error && (
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+            {error}
+          </div>
+        )}
 
-      <RemoveListingModal
-        listing={listingToRemove}
-        loading={Boolean(actionId)}
-        onClose={() => setListingToRemove(null)}
-        onConfirm={confirmRemoveListing}
-      />
-    </WorkspaceLayout>
-  );
-}
-
-function WorkflowCard({ number, title, description, icon: Icon }) {
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-slate-50/50 p-5">
-      <div className="flex items-center justify-between">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-emerald-600 shadow-sm">
-          <Icon className="h-5 w-5" />
+        <div className="grid gap-4 sm:grid-cols-3">
+          <MetricCard
+            role="industry"
+            label="Scored measurements"
+            value={scoredMeasurements.length}
+            hint="Completed Module 3 measurements eligible to list."
+            icon={<FlaskConical className="h-5 w-5" />}
+          />
+          <MetricCard
+            role="industry"
+            label="Active waste listings"
+            value={activeListings.length}
+            hint="Currently published for recycler matching."
+            icon={<Factory className="h-5 w-5" />}
+          />
+          <MetricCard
+            role="industry"
+            label="Marketplace deals"
+            value={deals.length}
+            hint="Pending, active, and completed deals."
+            icon={<Handshake className="h-5 w-5" />}
+          />
         </div>
 
-        <span className="text-xs font-bold tracking-widest text-slate-300">
-          {number}
-        </span>
+        <SectionCard
+          title="Publish scored waste stream"
+          description="Select a completed measurement to publish its nitrogen mass (kg/day) and illustrative recoverable value range."
+        >
+          {loading ? (
+            <div className="flex items-center gap-2 py-6 text-sm text-slate-500">
+              <LoaderCircle className="h-4 w-4 animate-spin" /> Loading measurements...
+            </div>
+          ) : scoredMeasurements.length === 0 ? (
+            <EmptyState
+              title="No scored measurements yet"
+              description="Submit a Lab Report in Facility Data Intake to generate a nitrogen score before publishing to the marketplace."
+            />
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              {scoredMeasurements.map((m) => {
+                const alreadyListed = listedMeasurementIds.has(String(m._id));
+                const valueAfter =
+                  m.score?.marketValue?.estimatedGrossValuePerDayAfterSubsidy;
+                return (
+                  <div
+                    key={m._id}
+                    className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-bold text-slate-900">
+                          {humanize(m.sector)} · {formatDate(m.sampleDate)}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-600">
+                          Nitrogen mass:{" "}
+                          <strong>{m.score?.nitrogenMassKgPerDay} kg/day</strong>
+                        </p>
+                        {valueAfter && (
+                          <p className="mt-1 text-xs text-amber-700">
+                            Illustrative value (after subsidy):{" "}
+                            {formatCurrency(valueAfter.min)} –{" "}
+                            {formatCurrency(valueAfter.max)}/day
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={alreadyListed || busyKey === `publish-${m._id}`}
+                        onClick={() => handlePublishMeasurement(m._id)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
+                      >
+                        <PackagePlus className="h-4 w-4" />
+                        {alreadyListed
+                          ? "Listed"
+                          : busyKey === `publish-${m._id}`
+                            ? "Publishing..."
+                            : "Publish"}
+                      </button>
+                    </div>
+                    {m.score?.segregationFlag && (
+                      <div className="mt-3 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                        <AlertTriangle className="h-4 w-4 shrink-0" />
+                        Textile segregation flag active: diluted stream is excluded from automatic matching until segregated.
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </SectionCard>
+
+        <SectionCard
+          title="Your waste listings & compatible recyclers"
+          description="Run deterministic rule-based matching on an active listing to send a Stage 1 deal request."
+        >
+          {listings.length === 0 ? (
+            <EmptyState
+              title="No waste listings published"
+              description="Publish one of your scored measurements above to start matching with recyclers."
+            />
+          ) : (
+            <div className="space-y-4">
+              {listings.map((listing) => {
+                const matches = matchesByListing[listing._id];
+                const isActive = ["active", "partially_matched"].includes(
+                  listing.status,
+                );
+                return (
+                  <div
+                    key={listing._id}
+                    className="rounded-2xl border border-slate-200 bg-white p-5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
+                          {listing.listingId} · {humanize(listing.status)}
+                        </p>
+                        <h3 className="mt-1 text-base font-bold text-slate-900">
+                          {humanize(listing.wasteOffer?.wasteType)} Waste ·{" "}
+                          {listing.wasteOffer?.remainingQuantityKgPerDay ??
+                            listing.wasteOffer?.availableQuantityKgPerDay}{" "}
+                          kg/day available
+                        </h3>
+                        {listing.wasteOffer?.recoverableValue && (
+                          <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-amber-700">
+                            <Sparkles className="h-3.5 w-3.5" />
+                            Illustrative modelling:{" "}
+                            {formatCurrency(
+                              listing.wasteOffer.recoverableValue.min,
+                            )}{" "}
+                            –{" "}
+                            {formatCurrency(
+                              listing.wasteOffer.recoverableValue.max,
+                            )}
+                            /day
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {isActive && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleFindMatches(listing._id)}
+                              disabled={busyKey === `match-${listing._id}`}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                            >
+                              <Search className="h-3.5 w-3.5" />
+                              {busyKey === `match-${listing._id}`
+                                ? "Matching..."
+                                : "Find Matches"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleCloseListing(listing._id)}
+                              disabled={busyKey === `close-${listing._id}`}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Close
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {Array.isArray(matches) && (
+                      <div className="mt-4 border-t border-slate-100 pt-4">
+                        <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                          Compatible Recyclers ({matches.length})
+                        </p>
+                        {matches.length === 0 ? (
+                          <p className="mt-2 text-xs text-slate-500">
+                            No active recycler processing listings currently meet the waste type, technology, and capacity requirements.
+                          </p>
+                        ) : (
+                          <div className="mt-3 grid gap-3 md:grid-cols-2">
+                            {matches.map((match) => {
+                              const target = match.listing;
+                              const companyName =
+                                target.ownerId?.company?.name ||
+                                "Verified Recycler";
+                              return (
+                                <div
+                                  key={target._id}
+                                  className="rounded-xl border border-emerald-100 bg-emerald-50/40 p-4"
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div>
+                                      <p className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                                        <Building2 className="h-4 w-4 text-emerald-700" />
+                                        {companyName}
+                                      </p>
+                                      <p className="mt-1 text-xs text-slate-600">
+                                        Match Score: <strong>{match.matchingScore}/100</strong> ·{" "}
+                                        Capacity:{" "}
+                                        {target.processingOffer?.remainingCapacityKgPerDay}{" "}
+                                        kg/day · ₹
+                                        {target.processingOffer?.offeredPricePerKg}/kg
+                                      </p>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      disabled={busyKey === `deal-${target._id}`}
+                                      onClick={() => handleCreateDeal(listing, match)}
+                                      className="rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                                    >
+                                      {busyKey === `deal-${target._id}`
+                                        ? "Sending..."
+                                        : "Request Deal"}
+                                    </button>
+                                  </div>
+                                  <p className="mt-2 text-xs text-slate-600">
+                                    {match.explanation}
+                                  </p>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </SectionCard>
+
+        <SectionCard
+          title="Stage 1 Deals"
+          description="Pending and active deals with recyclers."
+        >
+          {deals.length === 0 ? (
+            <EmptyState
+              title="No deals yet"
+              description="Send a deal request from a matched recycler listing above."
+            />
+          ) : (
+            <div className="space-y-3">
+              {deals.map((deal) => {
+                const isSeller =
+                  String(deal.seller?.userId?._id || deal.seller?.userId) ===
+                  currentUserId;
+                const needsMyAcceptance =
+                  deal.status === "pending" &&
+                  ((isSeller && !deal.acceptance?.sellerAcceptedAt) ||
+                    (!isSeller && !deal.acceptance?.buyerAcceptedAt));
+
+                return (
+                  <div
+                    key={deal._id}
+                    className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 p-4"
+                  >
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                        {deal.dealId} · {humanize(deal.status)} · Stage:{" "}
+                        {humanize(deal.stage)}
+                      </p>
+                      <p className="mt-1 text-sm font-bold text-slate-900">
+                        {humanize(deal.commercial?.materialType)} ·{" "}
+                        {deal.commercial?.quantityKg} kg/day ·{" "}
+                        {formatCurrency(deal.commercial?.totalAmount)}
+                      </p>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        Counterparty:{" "}
+                        {deal.buyer?.userId?.company?.name ||
+                          deal.seller?.userId?.company?.name ||
+                          "Verified Partner"}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {needsMyAcceptance && (
+                        <button
+                          type="button"
+                          disabled={busyKey === `deal-action-${deal._id}`}
+                          onClick={() => handleDealAction(deal._id, "accept")}
+                          className="rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                        >
+                          Accept
+                        </button>
+                      )}
+                      {["pending", "active"].includes(deal.status) && (
+                        <button
+                          type="button"
+                          disabled={busyKey === `deal-action-${deal._id}`}
+                          onClick={() => handleDealAction(deal._id, "cancel")}
+                          className="inline-flex items-center gap-1 rounded-xl border border-red-200 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50"
+                        >
+                          <XCircle className="h-3.5 w-3.5" />
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </SectionCard>
       </div>
-
-      <p className="mt-5 text-sm font-bold text-slate-900">{title}</p>
-
-      <p className="mt-2 text-xs leading-5 text-slate-500">{description}</p>
-    </div>
+    </WorkspaceLayout>
   );
 }
