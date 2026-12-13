@@ -1,5 +1,3 @@
-// src/components/common/UI.jsx
-
 export function PageHeader({ eyebrow, title, description, action }) {
   return (
     <header className="relative">
@@ -32,7 +30,16 @@ export function PageHeader({ eyebrow, title, description, action }) {
   );
 }
 
-export function MetricCard({ label, hint, icon }) {
+export function MetricCard({
+  label,
+  value,
+  hint,
+  icon,
+  valueClassName = "",
+}) {
+  const displayValue =
+    value === undefined || value === null || value === "" ? "—" : value;
+
   return (
     <section
       className={[
@@ -49,8 +56,13 @@ export function MetricCard({ label, hint, icon }) {
             {label}
           </p>
 
-          <p className="mt-2 text-2xl font-bold tracking-tight text-slate-950">
-            —
+          <p
+            className={[
+              "mt-2 text-2xl font-bold tracking-tight text-slate-950",
+              valueClassName,
+            ].join(" ")}
+          >
+            {displayValue}
           </p>
         </div>
 
@@ -66,12 +78,21 @@ export function MetricCard({ label, hint, icon }) {
         </div>
       </div>
 
-      {hint && <p className="mt-3 text-xs leading-5 text-slate-500">{hint}</p>}
+      {hint && (
+        <p className="mt-3 text-xs leading-5 text-slate-500">
+          {hint}
+        </p>
+      )}
     </section>
   );
 }
 
-export function SectionCard({ title, description, children, className = "" }) {
+export function SectionCard({
+  title,
+  description,
+  children,
+  className = "",
+}) {
   return (
     <section
       className={[
@@ -83,14 +104,20 @@ export function SectionCard({ title, description, children, className = "" }) {
       ].join(" ")}
     >
       <div className="border-b border-slate-100 bg-slate-50/40 px-5 py-4 sm:px-6">
-        <h2 className="text-sm font-bold text-slate-900">{title}</h2>
+        <h2 className="text-sm font-bold text-slate-900">
+          {title}
+        </h2>
 
         {description && (
-          <p className="mt-1 text-xs leading-5 text-slate-500">{description}</p>
+          <p className="mt-1 text-xs leading-5 text-slate-500">
+            {description}
+          </p>
         )}
       </div>
 
-      <div className="p-5 sm:p-6">{children}</div>
+      <div className="p-5 sm:p-6">
+        {children}
+      </div>
     </section>
   );
 }
@@ -132,11 +159,17 @@ export function EmptyState({ title, description }) {
             d="M4 13h4l2 3h4l2-3h4"
           />
 
-          <path strokeLinecap="round" strokeLinejoin="round" d="M8 20h8" />
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M8 20h8"
+          />
         </svg>
       </div>
 
-      <p className="mt-4 text-sm font-semibold text-slate-800">{title}</p>
+      <p className="mt-4 text-sm font-semibold text-slate-800">
+        {title}
+      </p>
 
       {description && (
         <p className="mx-auto mt-1 max-w-md text-xs leading-5 text-slate-500">
@@ -157,14 +190,20 @@ function CheckIcon() {
       strokeWidth="2.5"
       className="h-4 w-4"
     >
-      <path strokeLinecap="round" strokeLinejoin="round" d="m5 10 3 3 7-7" />
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="m5 10 3 3 7-7"
+      />
     </svg>
   );
 }
 
 export function VerificationCard({ role }) {
   const document =
-    role === "buyer" ? "GST Certificate" : "Consent to Operate (CTO)";
+    role === "buyer"
+      ? "GST Certificate"
+      : "Consent to Operate (CTO)";
 
   return (
     <SectionCard
@@ -219,12 +258,15 @@ export function VerificationCard({ role }) {
 
           <path strokeLinecap="round" d="M12 10v5" />
 
-          <path strokeLinecap="round" d="M12 7.5h.01" />
+          <path
+            strokeLinecap="round"
+            d="M12 7.5h.01"
+          />
         </svg>
 
         <p className="text-xs leading-5 text-slate-500">
-          Operational and marketplace data will appear here as the corresponding
-          ReLeaf modules are connected.
+          Operational and marketplace data will appear here as the
+          corresponding ReLeaf modules are connected.
         </p>
       </div>
     </SectionCard>

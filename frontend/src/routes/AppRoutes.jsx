@@ -25,6 +25,15 @@ import IndustryDashboard from "../pages/dashboard/IndustryDashboard.jsx";
 import RecyclerDashboard from "../pages/dashboard/RecyclerDashboard.jsx";
 import BuyerDashboard from "../pages/dashboard/BuyerDashboard.jsx";
 
+import IndustryMarketplace from "../pages/marketplace/IndustryMarketplace.jsx";
+import RecyclerMarketplace from "../pages/marketplace/RecyclerMarketplace.jsx";
+import BuyerMarketplace from "../pages/marketplace/BuyerMarketplace.jsx";
+// import MarketplaceDeals from "../pages/marketplace/MarketplaceDeals.jsx";
+import IndustryCredits from "../pages/credit/IndustryCredits.jsx";
+
+import RecyclerSubsidies from "../pages/Subsidies/RecyclerSubsidies.jsx";
+import RecyclerCredits from "../pages/credit/RecyclerCredits.jsx";
+
 import IndustryIntake from "../pages/intake/IndustryIntake.jsx";
 import RecyclerIntake from "../pages/intake/RecyclerIntake.jsx";
 import BuyerIntake from "../pages/intake/BuyerIntake.jsx";
@@ -147,51 +156,22 @@ function IndustryRoutes() {
 
       <Route path="/industry/score" element={<IndustryScore />} />
 
-      <Route
-        path="/industry/marketplace"
-        element={
-          <WorkspacePlaceholderRoute
-            role="industry"
-            title="Marketplace"
-            description="Discover buyers, materials and marketplace opportunities."
-          />
-        }
-      />
+      <Route path="/industry/marketplace" element={<IndustryMarketplace />} />
 
       <Route path="/industry/compliance" element={<IndustryCompliance />} />
 
       <Route
-        path="/industry/subsidies"
-        element={
-          <WorkspacePlaceholderRoute
-            role="industry"
-            title="Subsidy Discovery"
-            description="Discover relevant subsidy opportunities."
-          />
-        }
-      />
-
-      <Route
         path="/industry/nitrogen-credits"
         element={
-          <WorkspacePlaceholderRoute
-            role="industry"
-            title="Nitrogen Credits"
-            description="Review nitrogen-credit opportunities and activity."
+          <IndustryCredits
           />
         }
       />
 
-      <Route
+      {/* <Route
         path="/industry/transactions"
-        element={
-          <WorkspacePlaceholderRoute
-            role="industry"
-            title="Transactions / Order History"
-            description="Review marketplace transactions and order history."
-          />
-        }
-      />
+        element={<MarketplaceDeals role="industry" />}
+      /> */}
 
       <Route
         path="/industry/profile"
@@ -214,49 +194,27 @@ function RecyclerRoutes() {
 
       <Route path="/recycler/products" element={<RecyclerIntake />} />
 
-      <Route
-        path="/recycler/marketplace"
-        element={
-          <WorkspacePlaceholderRoute
-            role="recycler"
-            title="Marketplace"
-            description="Source suitable materials and marketplace opportunities."
-          />
-        }
-      />
+      <Route path="/recycler/marketplace" element={<RecyclerMarketplace />} />
 
       <Route
         path="/recycler/subsidies"
         element={
-          <WorkspacePlaceholderRoute
-            role="recycler"
-            title="Subsidy Discovery"
-            description="Discover subsidy opportunities relevant to your operation."
-          />
+          <RecyclerSubsidies />
         }
       />
 
       <Route
         path="/recycler/nitrogen-credits"
         element={
-          <WorkspacePlaceholderRoute
-            role="recycler"
-            title="Nitrogen Credits"
-            description="Review nitrogen-credit opportunities and activity."
+          <RecyclerCredits
           />
         }
       />
 
-      <Route
+      {/* <Route
         path="/recycler/transactions"
-        element={
-          <WorkspacePlaceholderRoute
-            role="recycler"
-            title="Transactions / Order History"
-            description="Review marketplace transactions and order history."
-          />
-        }
-      />
+        element={<MarketplaceDeals role="recycler" />}
+      /> */}
 
       <Route
         path="/recycler/profile"
@@ -277,18 +235,13 @@ function BuyerRoutes() {
     <Route element={<ProtectedRoute allowedRoles={["buyer"]} />}>
       <Route path="/buyer/dashboard" element={<BuyerDashboard />} />
 
-      <Route path="/buyer/marketplace" element={<BuyerIntake />} />
+      <Route path="/buyer/intake" element={<BuyerIntake />} />
 
-      <Route
+      <Route path="/buyer/marketplace" element={<BuyerMarketplace />} />
+      {/* <Route
         path="/buyer/transactions"
-        element={
-          <WorkspacePlaceholderRoute
-            role="buyer"
-            title="Transactions / Order History"
-            description="Review purchases, orders and transaction history."
-          />
-        }
-      />
+        element={<MarketplaceDeals role="buyer" />}
+      /> */}
 
       <Route
         path="/buyer/profile"

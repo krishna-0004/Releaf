@@ -176,6 +176,7 @@ const processingOfferSchema = new Schema(
     },
     offeredPricePerKg: {
       type: Number,
+      required: true,
       min: 0,
     },
   },
@@ -204,6 +205,7 @@ const productQualitySchema = new Schema(
       min: 0,
       max: 100,
     },
+
     fcoStatus: {
       type: String,
       enum: ["passed", "failed", "not_applicable"],
@@ -220,41 +222,50 @@ const productOfferSchema = new Schema(
       required: true,
       immutable: true,
     },
+
     productType: {
       type: String,
       required: true,
       enum: ["ammonium_sulphate", "cbg", "fom"],
     },
+
     availableQuantityKgPerDay: {
       type: Number,
       required: true,
       min: 0,
+      immutable: true,
     },
+
     originalQuantityTonnes: {
       type: Number,
       required: true,
       min: 0,
     },
+
     availabilityPeriodDays: {
       type: Number,
       required: true,
       min: 1,
       max: 3650,
     },
+
     offerPricePerKg: {
       type: Number,
       required: true,
       min: 0,
     },
+
     originalPricePerTonne: {
       type: Number,
       required: true,
       min: 0,
     },
+
     productionDate: {
       type: Date,
       required: true,
     },
+
     batchNumber: {
       type: String,
       required: true,
@@ -262,12 +273,14 @@ const productOfferSchema = new Schema(
       uppercase: true,
       maxlength: 100,
     },
+
     certificateOfAnalysisDocumentId: {
       type: Schema.Types.ObjectId,
       ref: "Document",
       required: true,
       immutable: true,
     },
+
     quality: {
       type: productQualitySchema,
     },
@@ -283,48 +296,58 @@ const demandSchema = new Schema(
       required: true,
       immutable: true,
     },
+
     productType: {
       type: String,
       required: true,
       enum: ["ammonium_sulphate", "cbg", "fom"],
     },
+
     requirementType: {
       type: String,
       required: true,
       enum: ["one_time", "recurring"],
       immutable: true,
     },
+
     requiredQuantityKgPerDay: {
       type: Number,
       required: true,
       min: 0,
+      immutable: true,
     },
+
     originalQuantityTonnes: {
       type: Number,
       required: true,
       min: 0,
     },
+
     requirementPeriodDays: {
       type: Number,
       required: true,
       min: 1,
       max: 3650,
     },
+
     minimumPurityPercent: {
       type: Number,
       min: 0,
       max: 100,
     },
+
     targetPriceMinPerKg: {
       type: Number,
       required: true,
       min: 0,
     },
+
     targetPriceMaxPerKg: {
       type: Number,
       required: true,
       min: 0,
     },
+
     deliveryLocation: {
       type: deliveryLocationSchema,
       required: true,
@@ -517,6 +540,55 @@ marketplaceListingSchema.index(
   {
     sparse: true,
     name: "idx_marketplaceListings_status_validUntil",
+  },
+);
+
+marketplaceListingSchema.index(
+  {
+    "wasteOffer.wasteType": 1,
+    "wasteOffer.remainingQuantityKgPerDay": 1,
+  },
+  {
+    name: "idx_marketplaceListings_waste_remaining",
+    partialFilterExpression: {
+      listingType: "industry_waste",
+      status: {
+        $in: ["active", "partially_matched"],
+      },
+    },
+  },
+);
+
+marketplaceListingSchema.index(
+  {
+    "productOffer.productType": 1,
+    "productOffer.remainingQuantityKgPerDay": 1,
+    "productOffer.offerPricePerKg": 1,
+  },
+  {
+    name: "idx_marketplaceListings_product_remaining",
+    partialFilterExpression: {
+      listingType: "recycler_product",
+      status: {
+        $in: ["active", "partially_matched"],
+      },
+    },
+  },
+);
+
+marketplaceListingSchema.index(
+  {
+    "demand.productType": 1,
+    "demand.remainingQuantityKgPerDay": 1,
+  },
+  {
+    name: "idx_marketplaceListings_demand_remaining",
+    partialFilterExpression: {
+      listingType: "buyer_demand",
+      status: {
+        $in: ["active", "partially_matched"],
+      },
+    },
   },
 );
 

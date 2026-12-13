@@ -62,11 +62,6 @@ const ROLE_CONFIG = {
         icon: ShieldCheck,
       },
       {
-        label: "Subsidy Discovery",
-        path: "/industry/subsidies",
-        icon: BadgeIndianRupee,
-      },
-      {
         label: "Nitrogen Credits",
         path: "/industry/nitrogen-credits",
         icon: Leaf,
@@ -146,6 +141,11 @@ const ROLE_CONFIG = {
         label: "Dashboard",
         path: "/buyer/dashboard",
         icon: LayoutDashboard,
+      },
+      {
+        label: "Intake",
+        path: "/buyer/intake",
+        icon: ClipboardList,
       },
       {
         label: "Marketplace",

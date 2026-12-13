@@ -47,70 +47,348 @@ const INITIAL_FORM = {
   latitude: "",
 };
 
+/* ==========================================================================
+   Response helpers
+   ========================================================================== */
+
 function unwrapResponse(result) {
   return result?.data || result;
 }
 
+/**
+ * Extract the actual listing object from a buyer-demand response.
+ *
+ * Supported response shapes:
+ *
+ * 1. {
+ *      listingId,
+ *      status,
+ *      demand: {...}
+ *    }
+ *
+ * 2. {
+ *      item: {
+ *        listingId,
+ *        status,
+ *        demand: {...}
+ *      }
+ *    }
+ *
+ * 3. {
+ *      listing: {
+ *        listingId,
+ *        status,
+ *        demand: {...}
+ *      }
+ *    }
+ *
+ * 4. Direct demand object
+ */
+function extractBuyerDemandDetail(result) {
+  const data = unwrapResponse(result);
+
+  if (!data || typeof data !== "object") {
+    return null;
+  }
+
+  if (data.item && typeof data.item === "object") {
+    return data.item;
+  }
+
+  if (data.listing && typeof data.listing === "object") {
+    return data.listing;
+  }
+
+  if (data.demand && typeof data.demand === "object") {
+    /*
+     * If the API returns:
+     *
+     * {
+     *   listingId: "...",
+     *   status: "active",
+     *   demand: {...}
+     * }
+     *
+     * this branch is NOT used because the object itself is
+     * already the listing.
+     */
+    return data;
+  }
+
+  if (data.buyerDemand && typeof data.buyerDemand === "object") {
+    /*
+     * If buyerDemand itself contains listing metadata, preserve it.
+     */
+    if (
+      data.buyerDemand.listingId ||
+      data.buyerDemand._id ||
+      data.buyerDemand.id ||
+      data.buyerDemand.demand
+    ) {
+      return data.buyerDemand;
+    }
+
+    return data.buyerDemand;
+  }
+
+  if (data.requirement && typeof data.requirement === "object") {
+    return data.requirement;
+  }
+
+  return data;
+}
+
+/**
+ * Return the demand payload regardless of whether the supplied object
+ * is a complete marketplace listing or the demand object itself.
+ */
 function getDemandFromListing(listing) {
-  if (!listing) return {};
+  if (!listing || typeof listing !== "object") {
+    return {};
+  }
 
   return (
     listing.demand || listing.buyerDemand || listing.requirement || listing
   );
 }
 
+/* ==========================================================================
+   Buyer-demand normalization
+   ========================================================================== */
+
 function normalizeDemandItem(item) {
-  const demand = getDemandFromListing(item);
-  const deliveryLocation = demand.deliveryLocation || {};
-  const coordinates = deliveryLocation.location?.coordinates;
+  if (!item || typeof item !== "object") {
+    return {};
+  }
+
+  const listing = item;
+  const demand = getDemandFromListing(listing);
+
+  const rawDeliveryLocation = demand.deliveryLocation || {};
+
+  /*
+   * Backend stores coordinates as:
+   *
+   * location: {
+   *   type: "Point",
+   *   coordinates: [longitude, latitude]
+   * }
+   */
+  const coordinates = rawDeliveryLocation.location?.coordinates;
+
+  let normalizedCoordinates;
+
+  if (
+    Array.isArray(coordinates) &&
+    coordinates.length >= 2 &&
+    Number.isFinite(Number(coordinates[0])) &&
+    Number.isFinite(Number(coordinates[1]))
+  ) {
+    normalizedCoordinates = {
+      longitude: Number(coordinates[0]),
+      latitude: Number(coordinates[1]),
+    };
+  } else if (
+    rawDeliveryLocation.location &&
+    Number.isFinite(Number(rawDeliveryLocation.location.longitude)) &&
+    Number.isFinite(Number(rawDeliveryLocation.location.latitude))
+  ) {
+    /*
+     * Also support an already-normalized frontend shape.
+     */
+    normalizedCoordinates = {
+      longitude: Number(rawDeliveryLocation.location.longitude),
+      latitude: Number(rawDeliveryLocation.location.latitude),
+    };
+  }
+
+  /* ------------------------------------------------------------------------
+     Quantity
+     ------------------------------------------------------------------------ */
+
+  let requiredQuantityTonnes = null;
+
+  if (
+    demand.originalQuantityTonnes !== undefined &&
+    demand.originalQuantityTonnes !== null &&
+    Number.isFinite(Number(demand.originalQuantityTonnes))
+  ) {
+    requiredQuantityTonnes = Number(demand.originalQuantityTonnes);
+  } else if (
+    demand.requiredQuantityTonnes !== undefined &&
+    demand.requiredQuantityTonnes !== null &&
+    Number.isFinite(Number(demand.requiredQuantityTonnes))
+  ) {
+    requiredQuantityTonnes = Number(demand.requiredQuantityTonnes);
+  } else if (
+    Number.isFinite(Number(demand.requiredQuantityKgPerDay)) &&
+    Number.isFinite(Number(demand.requirementPeriodDays))
+  ) {
+    requiredQuantityTonnes =
+      (Number(demand.requiredQuantityKgPerDay) *
+        Number(demand.requirementPeriodDays)) /
+      1000;
+  }
+
+  /* ------------------------------------------------------------------------
+     Prices
+     ------------------------------------------------------------------------ */
+
+  let targetPriceMinPerKg = null;
+  let targetPriceMaxPerKg = null;
+
+  if (
+    demand.targetPriceMinPerKg !== undefined &&
+    demand.targetPriceMinPerKg !== null &&
+    Number.isFinite(Number(demand.targetPriceMinPerKg))
+  ) {
+    targetPriceMinPerKg = Number(demand.targetPriceMinPerKg);
+  } else if (
+    demand.targetPriceMinPerTonne !== undefined &&
+    demand.targetPriceMinPerTonne !== null &&
+    Number.isFinite(Number(demand.targetPriceMinPerTonne))
+  ) {
+    targetPriceMinPerKg = Number(demand.targetPriceMinPerTonne) / 1000;
+  }
+
+  if (
+    demand.targetPriceMaxPerKg !== undefined &&
+    demand.targetPriceMaxPerKg !== null &&
+    Number.isFinite(Number(demand.targetPriceMaxPerKg))
+  ) {
+    targetPriceMaxPerKg = Number(demand.targetPriceMaxPerKg);
+  } else if (
+    demand.targetPriceMaxPerTonne !== undefined &&
+    demand.targetPriceMaxPerTonne !== null &&
+    Number.isFinite(Number(demand.targetPriceMaxPerTonne))
+  ) {
+    targetPriceMaxPerKg = Number(demand.targetPriceMaxPerTonne) / 1000;
+  }
+
+  let targetPriceMinPerTonne = null;
+  let targetPriceMaxPerTonne = null;
+
+  if (
+    demand.targetPriceMinPerTonne !== undefined &&
+    demand.targetPriceMinPerTonne !== null &&
+    Number.isFinite(Number(demand.targetPriceMinPerTonne))
+  ) {
+    targetPriceMinPerTonne = Number(demand.targetPriceMinPerTonne);
+  } else if (targetPriceMinPerKg !== null) {
+    targetPriceMinPerTonne = targetPriceMinPerKg * 1000;
+  }
+
+  if (
+    demand.targetPriceMaxPerTonne !== undefined &&
+    demand.targetPriceMaxPerTonne !== null &&
+    Number.isFinite(Number(demand.targetPriceMaxPerTonne))
+  ) {
+    targetPriceMaxPerTonne = Number(demand.targetPriceMaxPerTonne);
+  } else if (targetPriceMaxPerKg !== null) {
+    targetPriceMaxPerTonne = targetPriceMaxPerKg * 1000;
+  }
+
+  /* ------------------------------------------------------------------------
+     Location normalization
+     ------------------------------------------------------------------------ */
+
+  const deliveryLocation = {
+    ...rawDeliveryLocation,
+
+    /*
+     * Backend:
+     * addressLine
+     *
+     * Frontend:
+     * line1
+     */
+    line1:
+      rawDeliveryLocation.line1 ||
+      rawDeliveryLocation.addressLine ||
+      rawDeliveryLocation.address ||
+      "",
+
+    /*
+     * Support both possible names.
+     */
+    line2: rawDeliveryLocation.line2 || rawDeliveryLocation.addressLine2 || "",
+
+    city: rawDeliveryLocation.city || "",
+
+    district: rawDeliveryLocation.district || "",
+
+    state: rawDeliveryLocation.state || "",
+
+    pincode: rawDeliveryLocation.pincode || "",
+
+    country: rawDeliveryLocation.country || "India",
+
+    location: normalizedCoordinates,
+  };
+
+  /* ------------------------------------------------------------------------
+     Return normalized object
+     ------------------------------------------------------------------------ */
 
   return {
-    id: item?._id || item?.id,
-    listingId: item?.listingId || item?._id || item?.id,
+    /*
+     * IMPORTANT:
+     * These fields belong to the marketplace listing itself.
+     */
+    id: listing._id || listing.id || demand._id || demand.id,
+
+    listingId:
+      listing.listingId ||
+      demand.listingId ||
+      listing._id ||
+      listing.id ||
+      demand._id ||
+      demand.id,
+
+    status: listing.status || demand.status || "active",
+
+    validFrom: listing.validFrom || demand.validFrom,
+
+    createdAt: listing.createdAt || demand.createdAt,
+
+    updatedAt: listing.updatedAt || demand.updatedAt,
+
+    /*
+     * Demand fields
+     */
     productType: demand.productType,
+
     requirementType: demand.requirementType,
-    requiredQuantityTonnes:
-      demand.originalQuantityTonnes ??
-      (Number.isFinite(Number(demand.requiredQuantityKgPerDay)) &&
-      Number.isFinite(Number(demand.requirementPeriodDays))
-        ? (Number(demand.requiredQuantityKgPerDay) *
-            Number(demand.requirementPeriodDays)) /
-          1000
-        : null),
-    requiredQuantityKgPerDay: demand.requiredQuantityKgPerDay,
-    requirementPeriodDays: demand.requirementPeriodDays,
-    minimumPurityPercent: demand.minimumPurityPercent ?? null,
-    targetPriceMinPerTonne:
-      demand.targetPriceMinPerTonne ??
-      (Number.isFinite(Number(demand.targetPriceMinPerKg))
-        ? Number(demand.targetPriceMinPerKg) * 1000
-        : null),
-    targetPriceMaxPerTonne:
-      demand.targetPriceMaxPerTonne ??
-      (Number.isFinite(Number(demand.targetPriceMaxPerKg))
-        ? Number(demand.targetPriceMaxPerKg) * 1000
-        : null),
-    targetPriceMinPerKg: demand.targetPriceMinPerKg,
-    targetPriceMaxPerKg: demand.targetPriceMaxPerKg,
-    deliveryLocation: {
-      ...deliveryLocation,
-      line1:
-        deliveryLocation.addressLine ||
-        deliveryLocation.line1 ||
-        deliveryLocation.address ||
-        "",
-      location:
-        Array.isArray(coordinates) && coordinates.length >= 2
-          ? {
-              longitude: coordinates[0],
-              latitude: coordinates[1],
-            }
-          : deliveryLocation.location,
-    },
-    status: item?.status || demand?.status || "active",
-    validFrom: item?.validFrom,
-    createdAt: item?.createdAt || demand?.createdAt,
-    updatedAt: item?.updatedAt || demand?.updatedAt,
+
+    requiredQuantityTonnes,
+
+    requiredQuantityKgPerDay:
+      demand.requiredQuantityKgPerDay !== undefined &&
+      demand.requiredQuantityKgPerDay !== null
+        ? Number(demand.requiredQuantityKgPerDay)
+        : null,
+
+    requirementPeriodDays:
+      demand.requirementPeriodDays !== undefined &&
+      demand.requirementPeriodDays !== null
+        ? Number(demand.requirementPeriodDays)
+        : null,
+
+    minimumPurityPercent:
+      demand.minimumPurityPercent !== undefined &&
+      demand.minimumPurityPercent !== null
+        ? Number(demand.minimumPurityPercent)
+        : null,
+
+    targetPriceMinPerKg,
+
+    targetPriceMaxPerKg,
+
+    targetPriceMinPerTonne,
+
+    targetPriceMaxPerTonne,
+
+    deliveryLocation,
   };
 }
 
@@ -126,6 +404,10 @@ function normalizeDemandCollection(result) {
 
   return Array.isArray(items) ? items.map(normalizeDemandItem) : [];
 }
+
+/* ==========================================================================
+   Validation helpers
+   ========================================================================== */
 
 function parseRequiredNumber(value, fieldName) {
   const number = Number(value);
@@ -156,18 +438,28 @@ function parseOptionalNumber(value, fieldName) {
   return number;
 }
 
+/* ==========================================================================
+   Page
+   ========================================================================== */
+
 export default function BuyerIntake() {
   const [form, setForm] = useState(INITIAL_FORM);
   const [history, setHistory] = useState([]);
   const [selectedRequirement, setSelectedRequirement] = useState(null);
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
   const [isLoadingDetails, setIsLoadingDetails] = useState(false);
+
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
   const isBusy = isSubmitting || isLocating;
+
+  /* ------------------------------------------------------------------------
+     Form progress
+     ------------------------------------------------------------------------ */
 
   const formProgress = useMemo(() => {
     const fields = [
@@ -188,6 +480,10 @@ export default function BuyerIntake() {
     return Math.round((completed / fields.length) * 100);
   }, [form]);
 
+  /* ------------------------------------------------------------------------
+     Initial history load
+     ------------------------------------------------------------------------ */
+
   useEffect(() => {
     loadHistory();
   }, []);
@@ -195,6 +491,7 @@ export default function BuyerIntake() {
   async function loadHistory() {
     try {
       setIsLoadingHistory(true);
+      setError("");
 
       const result = await getBuyerDemands({
         page: 1,
@@ -215,12 +512,20 @@ export default function BuyerIntake() {
     }
   }
 
+  /* ------------------------------------------------------------------------
+     Form helpers
+     ------------------------------------------------------------------------ */
+
   function updateField(name, value) {
     setForm((current) => ({
       ...current,
       [name]: value,
     }));
   }
+
+  /* ------------------------------------------------------------------------
+     Location
+     ------------------------------------------------------------------------ */
 
   function handleUseCurrentLocation() {
     if (!navigator.geolocation) {
@@ -241,6 +546,7 @@ export default function BuyerIntake() {
         }));
 
         setSuccess("Current location coordinates added successfully.");
+
         setIsLocating(false);
       },
       (locationError) => {
@@ -275,6 +581,10 @@ export default function BuyerIntake() {
       },
     );
   }
+
+  /* ------------------------------------------------------------------------
+     Validation
+     ------------------------------------------------------------------------ */
 
   function validateForm() {
     const quantity = parseRequiredNumber(
@@ -354,6 +664,7 @@ export default function BuyerIntake() {
 
     if (hasLongitude && hasLatitude) {
       longitude = parseRequiredNumber(form.longitude, "Longitude");
+
       latitude = parseRequiredNumber(form.latitude, "Latitude");
 
       if (longitude < -180 || longitude > 180) {
@@ -396,6 +707,10 @@ export default function BuyerIntake() {
     };
   }
 
+  /* ------------------------------------------------------------------------
+     Payload
+     ------------------------------------------------------------------------ */
+
   function buildPayload() {
     const {
       quantity,
@@ -408,18 +723,22 @@ export default function BuyerIntake() {
     } = validateForm();
 
     const deliveryLocation = {
-      addressLine: form.line1.trim(),
+      line1: form.line1.trim(),
       city: form.city.trim(),
       state: form.state.trim(),
       pincode: form.pincode.trim(),
     };
 
     if (form.line2.trim()) {
-      deliveryLocation.addressLine2 = form.line2.trim();
+      deliveryLocation.line2 = form.line2.trim();
     }
 
     if (form.district.trim()) {
       deliveryLocation.district = form.district.trim();
+    }
+
+    if (form.country.trim()) {
+      deliveryLocation.country = form.country.trim();
     }
 
     if (longitude !== undefined && latitude !== undefined) {
@@ -446,6 +765,10 @@ export default function BuyerIntake() {
     return payload;
   }
 
+  /* ------------------------------------------------------------------------
+     Create buyer demand
+     ------------------------------------------------------------------------ */
+
   async function handleSubmit(event) {
     event.preventDefault();
 
@@ -458,21 +781,23 @@ export default function BuyerIntake() {
       setIsSubmitting(true);
 
       const result = await createBuyerDemand(payload);
-      const data = unwrapResponse(result);
 
-      const createdItem =
-        data?.item ||
-        data?.listing ||
-        data?.demand ||
-        data?.buyerDemand ||
-        data;
+      const createdItem = extractBuyerDemandDetail(result);
 
       const normalizedItem = normalizeDemandItem(createdItem);
 
+      /*
+       * Add the actual backend-created listing to history.
+       *
+       * If the backend response does not contain the listing
+       * wrapper, fall back to the submitted payload.
+       */
+      const fallbackItem = normalizeDemandItem({
+        demand: payload,
+      });
+
       setHistory((current) => [
-        normalizedItem.id
-          ? normalizedItem
-          : normalizeDemandItem({ demand: payload }),
+        normalizedItem.listingId ? normalizedItem : fallbackItem,
         ...current,
       ]);
 
@@ -480,7 +805,9 @@ export default function BuyerIntake() {
         "Your material requirement has been created successfully and is ready for marketplace matching.",
       );
 
-      setForm({ ...INITIAL_FORM });
+      setForm({
+        ...INITIAL_FORM,
+      });
     } catch (requestError) {
       console.error("Buyer demand creation failed:", requestError);
 
@@ -494,27 +821,71 @@ export default function BuyerIntake() {
     }
   }
 
+  /* ------------------------------------------------------------------------
+     View requirement details
+     ------------------------------------------------------------------------ */
+
   async function handleViewRequirement(item) {
     try {
       setError("");
+
       setIsLoadingDetails(true);
+
+      /*
+       * Show the list version immediately.
+       * This prevents the modal from appearing empty while
+       * the detail request is running.
+       */
       setSelectedRequirement(item);
 
-      const result = await getBuyerDemand(item.id || item.listingId);
-      const data = unwrapResponse(result);
+      /*
+       * IMPORTANT:
+       *
+       * The backend route expects the MongoDB ObjectId according
+       * to the listingId params validator.
+       *
+       * Therefore prefer item.id here.
+       *
+       * item.id = MongoDB _id
+       * item.listingId = public LST-... identifier
+       */
+      const identifier = item.id || item._id || item.listingId;
 
-      const detail =
-        data?.item ||
-        data?.listing ||
-        data?.demand ||
-        data?.buyerDemand ||
-        data;
+      const result = await getBuyerDemand(identifier);
+
+      const detail = extractBuyerDemandDetail(result);
+
+      if (!detail) {
+        return;
+      }
 
       const normalized = normalizeDemandItem(detail);
 
-      if (normalized.id) {
-        setSelectedRequirement(normalized);
-      }
+      /*
+       * Merge the detail response with the existing list item.
+       *
+       * This is important because the detail endpoint may return
+       * only part of the listing in some backend implementations.
+       */
+      setSelectedRequirement((current) => ({
+        ...current,
+        ...normalized,
+
+        id: normalized.id || current?.id,
+
+        listingId: normalized.listingId || current?.listingId,
+
+        status: normalized.status || current?.status,
+
+        createdAt: normalized.createdAt || current?.createdAt,
+
+        updatedAt: normalized.updatedAt || current?.updatedAt,
+
+        validFrom: normalized.validFrom || current?.validFrom,
+
+        deliveryLocation:
+          normalized.deliveryLocation || current?.deliveryLocation,
+      }));
     } catch (requestError) {
       console.error("Unable to load buyer demand details:", requestError);
 
@@ -537,6 +908,10 @@ export default function BuyerIntake() {
           title="Create a material requirement"
           description="Define your material requirement, quality expectations, delivery location, and preferred commercial range."
         />
+
+        {/* ==================================================================
+            Header
+            ================================================================== */}
 
         <section className="relative overflow-hidden rounded-3xl border border-violet-100 bg-white shadow-sm">
           <div className="absolute inset-x-0 top-0 h-1 bg-linear-to-r from-violet-500 via-fuchsia-400 to-purple-500" />
@@ -574,6 +949,10 @@ export default function BuyerIntake() {
           </div>
         </section>
 
+        {/* ==================================================================
+            Information banner
+            ================================================================== */}
+
         <section className="relative overflow-hidden rounded-3xl border border-violet-100 bg-linear-to-br from-violet-50 via-white to-fuchsia-50/40 shadow-sm">
           <div className="absolute -right-16 -top-16 h-40 w-40 rounded-full bg-violet-200/20 blur-3xl" />
 
@@ -602,7 +981,13 @@ export default function BuyerIntake() {
           </div>
         </section>
 
+        {/* ==================================================================
+            Create form
+            ================================================================== */}
+
         <form onSubmit={handleSubmit} className="grid gap-6 lg:grid-cols-2">
+          {/* Material requirement */}
+
           <FormSection
             icon={ShoppingBag}
             title="Material requirement"
@@ -694,6 +1079,8 @@ export default function BuyerIntake() {
               />
             </div>
           </FormSection>
+
+          {/* Delivery location */}
 
           <FormSection
             icon={MapPin}
@@ -796,9 +1183,13 @@ export default function BuyerIntake() {
             </div>
           </FormSection>
 
+          {/* Messages */}
+
           {error && <StatusMessage type="error">{error}</StatusMessage>}
 
           {success && <StatusMessage type="success">{success}</StatusMessage>}
+
+          {/* Submit */}
 
           <div className="lg:col-span-2">
             <section className="overflow-hidden rounded-3xl border border-violet-100 bg-linear-to-br from-violet-50 via-white to-fuchsia-50/40">
@@ -833,6 +1224,10 @@ export default function BuyerIntake() {
             </section>
           </div>
         </form>
+
+        {/* ==================================================================
+            Requirement history
+            ================================================================== */}
 
         <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-col gap-4 border-b border-slate-100 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
@@ -967,6 +1362,10 @@ export default function BuyerIntake() {
         </section>
       </div>
 
+      {/* ====================================================================
+          Details modal
+          ==================================================================== */}
+
       {selectedRequirement && (
         <RequirementDetailsModal
           requirement={selectedRequirement}
@@ -977,6 +1376,10 @@ export default function BuyerIntake() {
     </WorkspaceLayout>
   );
 }
+
+/* ==========================================================================
+   Header stat
+   ========================================================================== */
 
 function HeaderStat({ icon: Icon, label, value }) {
   return (
@@ -993,6 +1396,10 @@ function HeaderStat({ icon: Icon, label, value }) {
     </div>
   );
 }
+
+/* ==========================================================================
+   Form section
+   ========================================================================== */
 
 function FormSection({ icon: Icon, title, description, children }) {
   return (
@@ -1017,6 +1424,10 @@ function FormSection({ icon: Icon, title, description, children }) {
     </section>
   );
 }
+
+/* ==========================================================================
+   Input
+   ========================================================================== */
 
 function InputField({
   label,
@@ -1067,6 +1478,10 @@ function InputField({
   );
 }
 
+/* ==========================================================================
+   Select
+   ========================================================================== */
+
 function SelectField({ label, value, onChange, options }) {
   return (
     <label className="block">
@@ -1090,6 +1505,10 @@ function SelectField({ label, value, onChange, options }) {
     </label>
   );
 }
+
+/* ==========================================================================
+   Status message
+   ========================================================================== */
 
 function StatusMessage({ type, children }) {
   const isSuccess = type === "success";
@@ -1115,6 +1534,10 @@ function StatusMessage({ type, children }) {
   );
 }
 
+/* ==========================================================================
+   Table head
+   ========================================================================== */
+
 function TableHead({ children }) {
   return (
     <th className="whitespace-nowrap px-5 py-3.5 text-left text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400 sm:px-6">
@@ -1123,6 +1546,10 @@ function TableHead({ children }) {
   );
 }
 
+/* ==========================================================================
+   Requirement status
+   ========================================================================== */
+
 function RequirementStatus({ status }) {
   const normalized = String(status || "active")
     .toLowerCase()
@@ -1130,10 +1557,22 @@ function RequirementStatus({ status }) {
 
   const styles = {
     active: "border-emerald-100 bg-emerald-50 text-emerald-700",
+
     pending: "border-amber-100 bg-amber-50 text-amber-700",
+
     matched: "border-violet-100 bg-violet-50 text-violet-700",
+
+    partially_matched: "border-violet-100 bg-violet-50 text-violet-700",
+
     completed: "border-sky-100 bg-sky-50 text-sky-700",
+
     cancelled: "border-rose-100 bg-rose-50 text-rose-700",
+
+    closed: "border-slate-200 bg-slate-100 text-slate-700",
+
+    expired: "border-orange-100 bg-orange-50 text-orange-700",
+
+    paused: "border-amber-100 bg-amber-50 text-amber-700",
   };
 
   return (
@@ -1148,8 +1587,12 @@ function RequirementStatus({ status }) {
   );
 }
 
+/* ==========================================================================
+   Requirement details modal
+   ========================================================================== */
+
 function RequirementDetailsModal({ requirement, isLoading, onClose }) {
-  const location = requirement.deliveryLocation || {};
+  const location = requirement?.deliveryLocation || {};
 
   return (
     <div className="fixed inset-0 z-50 flex items-end bg-slate-950/40 p-0 backdrop-blur-sm sm:items-center sm:justify-center sm:p-6">
@@ -1161,6 +1604,8 @@ function RequirementDetailsModal({ requirement, isLoading, onClose }) {
       />
 
       <div className="relative max-h-[92vh] w-full max-w-2xl overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
+        {/* Modal header */}
+
         <div className="border-b border-slate-100 bg-violet-50/50 px-5 py-5 sm:px-6">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-start gap-3">
@@ -1193,6 +1638,8 @@ function RequirementDetailsModal({ requirement, isLoading, onClose }) {
           </div>
         </div>
 
+        {/* Modal body */}
+
         <div className="max-h-[72vh] overflow-y-auto p-5 sm:p-6">
           {isLoading ? (
             <div className="flex min-h-64 items-center justify-center gap-3 text-sm font-medium text-slate-500">
@@ -1201,6 +1648,10 @@ function RequirementDetailsModal({ requirement, isLoading, onClose }) {
             </div>
           ) : (
             <>
+              {/* ============================================================
+                  Requirement cards
+                  ============================================================ */}
+
               <div className="grid gap-4 sm:grid-cols-2">
                 <DetailCard
                   label="Listing ID"
@@ -1225,7 +1676,8 @@ function RequirementDetailsModal({ requirement, isLoading, onClose }) {
                 <DetailCard
                   label="Daily requirement"
                   value={
-                    requirement.requiredQuantityKgPerDay
+                    requirement.requiredQuantityKgPerDay !== null &&
+                    requirement.requiredQuantityKgPerDay !== undefined
                       ? `${formatNumber(
                           requirement.requiredQuantityKgPerDay,
                         )} kg/day`
@@ -1236,7 +1688,8 @@ function RequirementDetailsModal({ requirement, isLoading, onClose }) {
                 <DetailCard
                   label="Requirement period"
                   value={
-                    requirement.requirementPeriodDays
+                    requirement.requirementPeriodDays !== null &&
+                    requirement.requirementPeriodDays !== undefined
                       ? `${formatNumber(
                           requirement.requirementPeriodDays,
                         )} days`
@@ -1273,6 +1726,10 @@ function RequirementDetailsModal({ requirement, isLoading, onClose }) {
                 />
               </div>
 
+              {/* ============================================================
+                  Delivery location
+                  ============================================================ */}
+
               <div className="mt-6">
                 <p className="text-xs font-bold uppercase tracking-[0.12em] text-slate-400">
                   Delivery location
@@ -1288,8 +1745,6 @@ function RequirementDetailsModal({ requirement, isLoading, onClose }) {
                           {location.line1}
                         </p>
                       )}
-
-                      {location.addressLine2 && <p>{location.addressLine2}</p>}
 
                       {location.line2 && <p>{location.line2}</p>}
 
@@ -1309,6 +1764,10 @@ function RequirementDetailsModal({ requirement, isLoading, onClose }) {
                   </div>
                 </div>
               </div>
+
+              {/* ============================================================
+                  Coordinates
+                  ============================================================ */}
 
               {location.location?.longitude !== undefined &&
                 location.location?.latitude !== undefined && (
@@ -1338,6 +1797,10 @@ function RequirementDetailsModal({ requirement, isLoading, onClose }) {
   );
 }
 
+/* ==========================================================================
+   Detail card
+   ========================================================================== */
+
 function DetailCard({ label, value }) {
   return (
     <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
@@ -1350,8 +1813,14 @@ function DetailCard({ label, value }) {
   );
 }
 
+/* ==========================================================================
+   Formatters
+   ========================================================================== */
+
 function formatProductType(value) {
-  if (!value) return "—";
+  if (!value) {
+    return "—";
+  }
 
   return String(value)
     .replaceAll("_", " ")
@@ -1359,7 +1828,9 @@ function formatProductType(value) {
 }
 
 function formatRequirementType(value) {
-  if (!value) return "—";
+  if (!value) {
+    return "—";
+  }
 
   return String(value)
     .replaceAll("_", " ")
@@ -1408,7 +1879,9 @@ function formatPriceRange(min, max, unit = "tonne") {
 }
 
 function formatLocation(location) {
-  if (!location) return "—";
+  if (!location) {
+    return "—";
+  }
 
   const values = [location.city, location.district, location.state].filter(
     Boolean,
@@ -1418,7 +1891,9 @@ function formatLocation(location) {
 }
 
 function formatDate(value) {
-  if (!value) return "—";
+  if (!value) {
+    return "—";
+  }
 
   const date = new Date(value);
 
