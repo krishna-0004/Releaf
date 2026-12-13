@@ -1,743 +1,246 @@
-# ReLeaf — Full Module Specifications
+# ReLeaf 2.0
+
+A circular economy and industrial wastewater nitrogen-recovery platform built with React, Node.js/Express, MongoDB, and a Python FastAPI Document AI service.
 
 ---
 
-## Module 0 — Authentication & Registration (Final)
+## Problem
 
-### 1. Concept
-
-Every signup: fill form → upload one document → Admin approves/rejects. Document and verification rules differ by role.
-
-### 2. Roles Overview
-
-| Role | Document | Proves |
-|---|---|---|
-| Industry | CTO (Consent to Operate) | Real, operating, pollution-compliant factory |
-| Recycler | CTO (Consent to Operate) | Real facility legally permitted to process waste |
-| Buyer | GST Certificate | Real registered Indian business |
-| Admin | None | Pre-provisioned, never self-registered |
-
-Recycler uses CTO, not Hazardous Waste Authorization: that authorization only applies if the specific waste is Schedule-listed hazardous, which is unconfirmed for our streams (spent wash, textile effluent). CTO is guaranteed for every recycler regardless. If Hazardous Waste Authorization does apply, it appears as a section within the same combined CTO document in most states.
-
-### 3. Registration Form Fields (per role)
-
-| Field | Industry | Recycler | Buyer |
-|---|---|---|---|
-| Company name | ✅ | ✅ | ✅ |
-| Business address | ✅ | ✅ | ✅ |
-| Contact person + phone/email | ✅ | ✅ | ✅ |
-| Sector type (dairy/distillery/textile/etc.) | ✅ | — | — |
-| Pollution category (Red/Orange/Green/White) | ✅ | — | — |
-| Recovery technology used | — | ✅ | — |
-| Processing capacity (tonnes/day or KLD) | — | ✅ | — |
-| Product(s) they intend to buy | — | — | ✅ |
-| Document upload | CTO | CTO | GST Certificate |
-
-### 4. Verification Rules — What Admin Checks on the Document
-
-**Industry (CTO):**
-
-| Field on document | Check |
-|---|---|
-| Unit name | Matches signup name |
-| Validity dates | Not expired |
-| Issuing SPCB + state | Matches declared location |
-| Pollution category | Matches form's self-selected category |
-| Discharge limit + effluent volume | Record as Score Engine baseline |
-| Consent number | Unique ID for future cross-check |
-
-**Recycler (CTO):**
-
-| Field on document | Check |
-|---|---|
-| Unit name | Matches signup name |
-| Validity dates | Not expired |
-| Issuing SPCB + state | Matches declared location |
-| Authorized activity description | Must state recycling/recovery/treatment, not discharge only |
-| Hazardous Waste Authorization section (if present) | Bonus signal, not required |
-
-**Buyer (GST Certificate):**
-
-| Field on document | Check |
-|---|---|
-| GSTIN | Valid format |
-| Legal business name | Matches signup name |
-| Registration status | Active (not cancelled/suspended) |
-
-### 5. Verification Strength by Role
-
-| Role | Strength | Reason |
-|---|---|---|
-| Industry | Strong | Document content = usable Score Engine data |
-| Recycler | Strong | Document proves legal right to process; capacity is self-declared, not verified |
-| Buyer | Moderate | GSTIN confirms real business; declared products/sector not government-verified |
-
-Buyer's lighter bar is intentional, not a shortcut — buyers don't generate or handle waste, so they carry the least compliance risk in the chain. GSTIN is also the only field that's live-checkable for free against the government GST portal — good Version 2 upgrade, not needed for prototype.
-
-### 6. Flow & Status
-
-Pending (submitted) → Admin reviews form + document → Approved (active, can log in) or Rejected (reason given, can re-submit) → Suspended possible later if fraud is found post-approval.
-
-### 7. Prototype Scope
-
-Admin visually checks document against the fields above and makes a judgment call — no automated cross-verification (live GST lookup, capacity matching) needed for the demo. Approve/Reject + document-viewer pattern is reused in Module 9 (Restoration Site claim review).
+Industrial facilities (distilleries, textiles, dairy, pharmaceuticals, and STPs) generate nitrogen-rich effluent subject to CPCB discharge limits (such as the 50 mg/L ammoniacal nitrogen reference threshold). Rather than treating nitrogen purely as a disposal liability, recyclers can recover it into agricultural inputs (ammonium sulphate, CBG, FOM) for downstream buyers—provided stakeholders can verify regulatory permits, quantify recoverable nitrogen mass from lab reports, track compliance trends, and execute auditable B2B deals.
 
 ---
 
-## Module 1 — Admin Control Center (Final)
+## Implemented Features
 
-### 1. Concept
-
-Admin is the only role that sees the whole platform at once — approving new users, watching live nitrogen/marketplace numbers, and making judgment calls wherever automation shouldn't decide alone.
-
-### 2. Feature List
-
-| Feature | What it does |
-|---|---|
-| Pending Approvals Queue | Reviews new signups (form + CTO/GST document) → Approve/Reject |
-| Global Oversight Dashboard | Platform-wide live numbers |
-| User Directory | Search/filter/manage all approved users |
-| Document Viewer | In-browser viewer, reused across modules |
-| Audit Log | Permanent record of every admin action |
-| Restoration Claims Review | Reviews Industry site-cleanup claims from Module 9 |
-| Credit Verification Assist Agent output | Shows agent's confidence flag on each claim before Admin decides |
-| Subsidy Scheme Registry | Admin adds/updates entries in the Subsidy Agent's knowledge base |
-
-### 3. Global Oversight Dashboard — Metrics
-
-| Category | Shown |
-|---|---|
-| Nitrogen impact | Total scored, total recovered, this month vs last |
-| Users | Active count per role, pending approvals count |
-| Marketplace | Total transactions, ₹ value traded, average deal size |
-| Compliance | Active early-warning flags, resolved vs open |
-| Credits | Recovery Credits issued, Restoration Bonus (pilot-labeled), retired, in circulation |
-
-### 4. Pending Approvals Queue
-
-Filter by role → click application → view form + document side-by-side → Approve (active, notified) or Reject (reason required, notified, can re-apply).
-
-### 5. Restoration Claims Review (ties to Module 9)
-
-Industry submits site + geotagged photos + description → Credit Verification Assist Agent pre-reviews and flags a confidence level → Admin sees claim + confidence flag together → Admin approves (credit issued) or rejects (site returns to Available).
-
-Rule carried over: the agent never auto-approves — it only assists. Admin always makes the final call on anything that issues real credit value.
-
-### 6. User Directory
-
-Search/filter by role, status, region, sector. Profile view shows company details, document, transaction history. Suspend/Reactivate available for accounts found non-compliant after approval.
-
-### 7. Audit Log
-
-Permanent record of: user approved/rejected, user suspended/reactivated, restoration claim approved/rejected, subsidy scheme added/updated. Who, what, when, why.
-
-### 8. Prototype Scope
-
-All buildable at small scale — a handful of seeded pending users, a couple of seeded restoration claims, live dashboard numbers pulled from real Module 3/7/8 data, not fabricated. Same discipline as every other module: real logic, small dataset.
+- **Google OAuth & Document-Gated Onboarding:** Role-based onboarding for **Industry**, **Recycler**, and **Buyer** accounts using Google OAuth 2.0, JWT access tokens, rotating HttpOnly refresh cookies, CSRF protection, and role-specific compliance uploads (Consent to Operate for Industry/Recycler; GST Certificate for Buyer) with rejection resubmission support.
+- **Admin Control & Audit Logging:** Admin approval/rejection workflow with side-by-side document metadata and signed Cloudinary file access, backed by an append-only `AuditLog` collection (`GET /api/audit-logs`).
+- **AI Document Extraction & Intake:** FastAPI microservice (`ai/`) converts uploaded PDFs via PyMuPDF and extracts structured JSON via NVIDIA NIM vision-language models for `cto`, `gst_certificate`, `lab_report`, and `certificate_of_analysis` documents, feeding Industry Measurements, Recycler Products, and Buyer Demands (`POST /api/documents/...`, `/api/intake/...`).
+- **Nitrogen Recovery Score Engine:** Deterministic calculation (`backend/services/score/score.service.mjs`) computing daily nitrogen mass (`kg/day`), CPCB 50 mg/L compliance ratio, sector-specific recovery assumptions, and illustrative value ranges (`beforeSubsidy` / `afterSubsidy`).
+- **Compliance Early Warning:** Multi-reading trend analyzer (`GET /api/compliance/early-warning`) tracking rising ammoniacal nitrogen trends and threshold proximity across recent facility measurements.
+- **B2B Circular Marketplace & Deal Lifecycle:** Full backend and frontend marketplace connecting `industry_waste` ↔ `recycler_processing` and `recycler_product` ↔ `buyer_demand` listings, weighted match scoring, deal creation, stage progression (`processing` → `dispatched` → `delivered`), atomic remaining-quantity updates, completion, and cancellation (`/api/marketplace/...`).
+- **Notifications & Keep-Alive Monitoring:** In-app notification feed (`/api/notifications`), `/health` endpoints on both backend and AI services, and a timezone-aware active-hours self-ping scheduler (`backend/utils/keepAlive.mjs`).
+- **Demo Preview Pages (Frontend Only):** [IndustryCredits.jsx](frontend/src/pages/credit/IndustryCredits.jsx), [RecyclerCredits.jsx](frontend/src/pages/credit/RecyclerCredits.jsx), and [RecyclerSubsidies.jsx](frontend/src/pages/Subsidies/RecyclerSubsidies.jsx) pull live scores or marketplace listings where available and clearly label unbacked credit/subsidy estimates as `"Demo data"`.
 
 ---
 
-## Module 2 — Facility & Operational Data Intake (All Roles)
+## Screenshots
 
-### 1. Concept
-
-Every role feeds different data into the platform because they do different things: Industry reports what it wastes, Recycler reports what it can sell, Buyer reports what it wants to buy. Same principle throughout — use data they'd already have anyway, don't invent new paperwork.
-
-### 2. Who Submits What
-
-| Role | Feeds into | Data type |
-|---|---|---|
-| Industry | Score Engine (Module 3) | Waste/effluent data |
-| Recycler | Marketplace listing / Matching Engine | Product-for-sale data |
-| Buyer | Matching Engine | Product-demand data |
-
-### 3. Industry — Fields
-
-| Field | Research basis | Varies by sector? |
-|---|---|---|
-| Ammoniacal N (mg/L) | CPCB Schedule VI parameter | ✅ range check |
-| TKN (mg/L) | CPCB Schedule VI parameter | ✅ range check |
-| pH | Standard NABL report field | — |
-| Effluent volume (KLD) | Matches CTO/Form V unit | — |
-| Sample date | Trend detection | — |
-| Lab accreditation (NABL Y/N) | Trust signal | — |
-
-**Document: Lab Report (PDF)**
-
-| Extract | Purpose |
-|---|---|
-| Ammoniacal N value | Score Engine input |
-| TKN value | Score Engine input |
-| pH | Recovery-readiness signal |
-| Sample date | Trend tracking |
-| Lab name/accreditation | Trust score |
-
-### 4. Recycler — Fields
-
-| Field | Research basis |
-|---|---|
-| Product type (Ammonium Sulphate / CBG / FOM) | Part 4 product list |
-| Batch quantity available (tonnes) | Marketplace listing size |
-| Ammoniacal N content (%) | FCO minimum: ≥20.6% for Ammonium Sulphate |
-| Moisture (%) | FCO maximum: ≤1.0% |
-| Batch/production date | Freshness, traceability |
-| Offer price (₹/tonne) | Marketplace listing |
-
-**Document: Certificate of Analysis (CoA)**
-
-| Extract | Purpose |
-|---|---|
-| Ammoniacal N % | Check against FCO's 20.6% minimum |
-| Moisture % | Check against FCO's 1.0% maximum |
-| Free acidity % | FCO quality parameter |
-| Sulphur % | FCO minimum: ≥23.0% |
-| Batch number | Traceability |
-| Testing lab name | Trust signal, same NABL logic as Industry |
-
-Note: this CoA/FCO-spec check tells us whether the product is FCO-grade quality — it does not answer whether recovered/recycled Ammonium Sulphate is legally eligible for FCO certification and NBS subsidy at that rate, which remains our open unverified question.
-
-### 5. Buyer — Fields
-
-| Field | Research basis |
-|---|---|
-| Product wanted (Ammonium Sulphate / CBG / FOM) | Matches Recycler's listing categories |
-| Required quantity (tonnes, one-time or recurring) | Matching Engine input |
-| Minimum purity/spec required (%) | Buyer's own procurement standard |
-| Delivery location | Logistics matching |
-| Target price range (₹/tonne) | Matching Engine input |
-
-No document required here — GST from Module 0 already confirms Buyer's business legitimacy. Product-demand data is self-declared, same trust tier as Module 0's "moderate" Buyer verification.
-
-### 6. Validation Pattern (all roles)
-
-| Check | Applies to |
-|---|---|
-| Missing required field | All |
-| Value outside sector/product realistic range | Industry (sector), Recycler (FCO spec) |
-| Duplicate entry for same period | Industry, Recycler |
-
-### 7. Prototype Scope
-
-Industry: manual entry + PDF/GenAI extraction, full build. Recycler: manual listing form + CoA upload (same GenAI extraction pattern, reused). Buyer: manual demand form only — no document, so no extraction logic needed here, lightest of the three to build.
-
-Open item still carried forward: BOD/COD as Score Engine inputs for distillery/dairy's two-step chain — undecided. Open item still carried forward: FCO/NBS eligibility for recovered Ammonium Sulphate — the CoA check above validates product quality, not subsidy eligibility.
+No application UI screenshots are currently checked into the repository (`frontend/src/assets/hero.png` is a template asset). Capture screenshots from a running local instance (`npm run dev` in `frontend/`) and place them under `docs/screenshots/` before showcasing externally.
 
 ---
 
-## Module 3 — Nitrogen Score Engine (Final)
+## Architecture
 
-### 1. Concept
-
-This module takes the raw numbers Module 2 collected (ammoniacal N, effluent volume) and turns them into something a factory can actually act on: is this waste a legal risk, and is it worth money? Every output is a deterministic formula run on real research data — never an LLM guess. GenAI's only job downstream is explaining the result in plain language, never producing it.
-
-Each output below is tagged with a confidence tier, so if a judge asks "is this formula scientific," the answer is instant and specific rather than defensive:
-
-| Tier | Meaning |
-|---|---|
-| 🟢 Standard method | Used by regulators globally (EPA, CPCB) — not our invention |
-| 🟡 Verified Indian data | Real government/market figures |
-| 🟠 Illustrative modelling | Our own Part 4 research, built on stated assumptions, pending a real vendor quote |
-
-### 2. Inputs (from Module 2 + Module 0, nothing new asked)
-
-| Input | Source |
-|---|---|
-| Ammoniacal N (mg/L) | Module 2 |
-| Effluent volume (KLD) | Module 2 |
-| Sector type | Module 0 profile |
-
-### 3. Output 1 — Total Nitrogen Mass 🟢
-
-| | |
-|---|---|
-| Formula | Mass (kg/day) = Ammoniacal N (mg/L) × Volume (KLD) ÷ 1000 |
-| Purpose | Converts a lab concentration into an actual sellable quantity |
-| Basis | Standard mass-loading equation (Load = Concentration × Flow) — the same method the US EPA's NPDES Loading Tool uses to calculate pollutant discharge, and the principle behind CPCB's own load-based standards. Universal, not proprietary. |
-
-### 4. Output 2 — Compliance Ratio 🟡
-
-| | |
-|---|---|
-| Formula | Ammoniacal N (mg/L) ÷ 50 (legal limit) |
-| >1.0 | Currently non-compliant |
-| Approaching 1.0 | Feeds Module 6's early-warning trigger |
-| Purpose | Answers "am I in legal trouble" |
-| Basis | 50 mg/L is CPCB's actual ammoniacal-nitrogen discharge limit under the Environment (Protection) Rules, 1986, Schedule VI — confirmed unchanged in the 2026 norms |
-
-### 5. Output 3 — Recoverable Value Range 🟠
-
-Pulled directly from Part 4's profit-per-kg-N research (before/after subsidy):
-
-| Sector | ₹/kg N — before subsidy | ₹/kg N — after subsidy |
-|---|---|---|
-| Distillery | +0 to +30 | +15 to +55 |
-| Pharma | 0 to +15 | +1 to +18 |
-| Textile | 0 to –25 | +1 to –22 |
-| Dairy | –65 to –115 | –40 to –100 |
-| Sewage/STP | No product possible | — |
-
-| | |
-|---|---|
-| Formula | Value range (₹/day) = Nitrogen Mass (kg/day) × sector's ₹/kg N range |
-| Basis | The multiplication itself is trivial, correct arithmetic — mass × price = value. The uncertainty lives entirely in the ₹/kg-N inputs, which come from Part 4's illustrative modelling (₹5 crore plant, 10-year payback, 100 tonnes N/year assumptions), not a verified India cost |
-| Judge-ready line | "The formula is standard — mass times price. The honest caveat is the price range itself, built from global-study cost data and India-verified market prices, clearly labeled pending a real vendor quote. We'd rather show a labeled estimate than a fake precise number." |
-
-### 6. Output 4 — Sector Viability Class 🟠
-
-| Range sign | Class shown |
-|---|---|
-| Positive both ends | Viable |
-| Straddles zero | Marginal |
-| Negative both ends, even after subsidy | Loss-making |
-
-Inherits Output 3's confidence tier directly — it's a bucketing of the same illustrative ₹/kg-N ranges, not a separate calculation. Shown plainly, including loss-making cases — no hiding a bad number.
-
-### 7. Output 5 — Segregation Flag (Textile only) 🟡
-
-| Condition | Flag shown |
-|---|---|
-| Textile sector + ammoniacal N in ~40–50 mg/L range | "Stream appears diluted — segregate before mixing for recovery economics to apply" |
-| Textile sector + ammoniacal N well above that | No flag — stream already usable |
-
-Basis: directly observed pattern from Part 4 waste-characterization data — textile nitrogen is strong only at source (up to 1,257 mg/L), drops to 40–50 mg/L once mixed with the rest of the plant's discharge. Verified pattern, not modelled economics.
-
-### 8. Output 6 — Product Type 🟢
-
-Defaults to Ammonium Sulphate for all recoverable sectors (the common output of ammonia stripping). Direct sector mapping, no calculation, no confidence question applies.
-
-### 9. Scope decision — BOD/COD, resolved
-
-Distillery and Dairy are two-step chains (biogas first, ammonium sulphate second per Part 4), but biogas revenue depends on BOD/COD, which Module 2 doesn't capture. Resolution: v1 score stays nitrogen-only and says so explicitly — a footnote on Distillery/Dairy results: "This sector also typically yields biogas revenue via anaerobic digestion, not included in this score." Honest scoping beats a fake or silently missing number.
-
-### 10. Dashboard display decision, resolved
-
-Open question was full range vs. a collapsed midpoint. Resolution: show the full range as the primary number. A confident single number invites "how exact is that?" — a range is honest about what illustrative modelling supports. A midpoint can sit above the range as a scannable headline, but the range stays visible, never hidden behind a tooltip.
-
-### 11. Full Output Summary
-
-| Field | Type | Confidence |
-|---|---|---|
-| Total Nitrogen Mass (kg/day) | Deterministic | 🟢 Standard method |
-| Compliance Ratio | Deterministic | 🟡 Verified Indian data |
-| Recoverable Value Range (₹/day) | Deterministic | 🟠 Illustrative modelling |
-| Sector Viability Class | Deterministic | 🟠 Illustrative modelling |
-| Segregation Flag (Textile only) | Deterministic | 🟡 Verified pattern |
-| Product Type | Deterministic | 🟢 Direct mapping |
-| Plain-language explanation | GenAI — explains only, never calculates | — |
-
-Dashboard note: show the confidence tier as a small badge next to each output. A judge who sees "🟠 Illustrative — vendor quote pending" trusts the platform more, not less — it shows you know exactly which numbers are solid and which aren't.
-
-### 12. Prototype Scope
-
-All six outputs are formula-driven and fully buildable — no ML model needed, just research data as lookup tables plus a one-field confidence tag per output. GenAI wraps the numbers in plain language for the dashboard. Sewage/STP sector shows "no recoverable product" honestly rather than a forced score.
+```mermaid
+flowchart LR
+    U["Browser SPA (React + Vite)"] -->|"HTTPS / Cookies + Bearer JWT + X-CSRF-Token"| BE["Backend API (Express 5 + Node.js)"]
+    U -->|"Direct Signed Upload"| CLD["Cloudinary Storage"]
+    BE -->|"Mongoose 9"| DB["MongoDB"]
+    BE -->|"Signed URL Management & Cleanup"| CLD
+    BE -->|"Google OAuth 2.0"| OAUTH["Google Identity"]
+    BE -->|"POST /api/v1/documents/extract + X-AI-Service-Key"| AI["AI Service (FastAPI + PyMuPDF)"]
+    AI -->|"SSR-Safe Pinned HTTPS Download"| CLD
+    AI -->|"OpenAI SDK Chat Completions"| NIM["NVIDIA NIM API"]
+    BE -->|"Every 5 min Keep-Alive (ACTIVE_HOURS)"| BE_H["BACKEND_HEALTH_URL"]
+    BE -->|"Every 5 min Keep-Alive (ACTIVE_HOURS)"| AI_H["AI_HEALTH_URL"]
+```
 
 ---
 
-## Module 5 — GenAI Plain-Language Explainer (Detailed)
+## Tech Stack
 
-### Full AI Inventory — ReLeaf Platform
-
-**GenAI (single-step, language-only, never calculates or judges)**
-
-| # | Name | Module(s) | Purpose | How it works |
-|---|---|---|---|---|
-| 1 | Document Extraction | Module 0 (CTO/GST at registration) + Module 2 (Lab Report/CoA at data intake) | Reads a digital PDF, pulls out structured fields | Upload → GenAI extracts fields → shown to user/Admin for confirmation before saving. Same capability, reused across two modules — not two separate builds. Never modifies, calculates, or auto-approves anything. |
-| 2 | Plain-Language Explainer | Module 5, displayed on Module 4 (Dashboard) | Turns Module 3's deterministic numbers into a short honest paragraph a plant manager can understand | Structured hand-off from Score Engine (numbers only, no raw data) → GenAI writes 3–4 sentences → cached, regenerated only if the score changes. Strictly forbidden from introducing any number not already on the dashboard. |
-
-**Agentic AI (multi-step, always ends in human decision)**
-
-| # | Name | Module(s) | Job | Admin/User still decides? |
-|---|---|---|---|---|
-| 3 | Subsidy Discovery Agent | Standalone, used by Industry + Recycler | Searches curated scheme knowledge base, dual-role output | User applies themselves |
-| 4 | Registration Trust Agent | Module 0/1 | Web-searches the applicant's public reputation, compiles it as supporting points alongside the CTO/GST document | Admin makes final Approve/Reject |
-| 5 | Restoration Agent | Module 9, two stages | Stage 1: discovers + lists government polluted sites by location, removes claimed sites from view. Stage 2: cross-checks geotagged photos against the claimed site to flag plausibility | Admin makes final Approve/Reject |
-
-**Total: 2 GenAI + 3 Agentic AI = 5 AI touchpoints, across Modules 0, 1, 2, 3/5, 4, and 9.**
+| Layer | Technologies (from package manifests) |
+|---|---|
+| **Frontend** | React `19.2`, Vite `8.2`, React Router `7.18`, Tailwind CSS `4.3`, Axios `1.19`, Lucide React |
+| **Backend** | Node.js `>=22.20`, Express `5.2`, Mongoose `9.9`, Zod `4.4`, Passport Google OAuth 2.0, Helmet `8.3`, `csurf` `1.11`, `express-rate-limit` `8.6`, Cloudinary SDK `2.10` |
+| **AI Service** | Python `3.12`, FastAPI `>=0.141`, Pydantic `>=2.13`, PyMuPDF `>=1.28`, `httpx` `>=0.28`, OpenAI Python SDK `>=3.3`, Uvicorn |
 
 ---
 
-## Module 6 — Compliance Early-Warning (Detailed)
+## Local Setup
 
-### 1. Concept, Plain English
+### Prerequisites
 
-Module 3 tells a factory "you're over the limit today." This module answers a more useful question: "are you heading toward a breach, even if you're not there yet?" It looks at a facility's readings over time and warns them before the breach happens — not after they've already been fined.
+- Node.js `22.x` and npm `10.x`
+- Python `3.12` (`uv` or `venv`)
+- MongoDB connection string, Google OAuth 2.0 credentials, Cloudinary account, and an active NVIDIA NIM API key
 
-### 2. Inputs
+### 1. Backend (`backend/`)
 
-- A facility's Compliance Ratio history (from Module 3, one value per data submission over time)
-- Minimum 2 readings needed to detect any trend at all; 3+ readings enable a more robust projection (see below)
+```bash
+cd backend
+cp .env.example .env
+# Fill in MongoDB, Google OAuth, Cloudinary, JWT secrets, and AI service key
+npm install
+npm start
+```
 
-### 3. The fix — why "pull 3, but formula only uses 2" was a problem
+Runs by default on `http://localhost:4000` (`server.mjs`).
 
-The original logic said "pull the last 3 readings," but the rate formula only used the latest 2, silently ignoring the third. That's a real gap — if a judge asks "why fetch 3 points and only use 2," there's no good answer. Fixed below by actually using all available readings.
+### 2. AI Service (`ai/`)
 
-### 4. Deterministic Trend Logic (No AI — Simple Math) 🟢
+```bash
+cd ai
+cp .env.example .env
+# Fill in AI_SERVICE_API_KEY (matching backend) and NVIDIA_API_KEY
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# Linux/macOS: source .venv/bin/activate
+pip install -e .
+python run.py
+```
 
-| Readings available | Method used |
-|---|---|
-| Exactly 2 | 2-point rate: (Latest Ratio − Previous Ratio) ÷ days between readings |
-| 3 or more | Linear regression slope across all available readings — still basic statistics, not a forecasting model, but uses every data point instead of discarding one |
+Runs by default on `http://localhost:8000`.
 
-**Step-by-step:**
+### 3. Frontend (`frontend/`)
 
-1. Pull all available Compliance Ratio readings, in date order
-2. If 2 readings → 2-point rate. If 3+ → compute the least-squares regression slope (standard trend-line formula, same one used in any spreadsheet's "trendline" feature — not ML, not a black box)
-3. Classify current status: Compliance Ratio ≥ 1.0 today → 🔴 RED: currently in breach
-4. If not currently in breach, project forward using the slope: at this rate, how many days until Ratio reaches 1.0?
-5. Classify the projection (see Alert Levels)
+```bash
+cd frontend
+cp .env.example .env
+# Set VITE_API_BASE_URL=http://localhost:4000
+npm install
+npm run dev
+```
 
-Confidence tag: 🟢 the math itself (rate of change / linear regression) is standard statistical method, not our invention. 🟠 the 30-day warning window (below) is our own design choice — worth being upfront that it's not derived from any CPCB regulation, it's a judgment call about giving a factory reasonable time to act.
+Runs by default on `http://localhost:5173`.
 
-### 5. Alert Levels
+### Running Tests, Lint, and Build
 
-| Level | Trigger | Message shown |
-|---|---|---|
-| 🔴 Red | Compliance Ratio ≥ 1.0 right now | "Currently over the legal limit — [X]× over 50 mg/L" |
-| 🟡 Yellow | Under the limit today, trending upward, projected to breach within 30 days | "Approaching breach — projected in ~[X] days at current trend" |
-| 🟢 Green | Under the limit, trend flat or improving | "Compliant and stable" |
-| ⚪ Insufficient data | Only 1 reading exists | "Not enough history yet to detect a trend" |
+```bash
+# Backend unit tests (node --test)
+cd backend && npm test
 
-### 6. Worked Example (now using regression, since 3 readings exist)
+# AI unit tests
+cd ai && .venv/Scripts/python.exe -m unittest discover -s tests -v
 
-Facility: Textile unit
-
-| Reading | Day | Ammoniacal N | Compliance Ratio |
-|---|---|---|---|
-| 1 | 0 | 35 mg/L | 0.70 |
-| 2 | 15 | 40 mg/L | 0.80 |
-| 3 | 30 | 44 mg/L | 0.88 |
-
-Regression slope across all 3 points ≈ +0.006/day (vs. +0.0053/day if only the last 2 points had been used — close, but the 3-point version is the more defensible number since it isn't silently discarding a data point).
-
-Projected day Ratio reaches 1.0 ≈ Day 49, i.e. ~19 days from now.
-
-**Result: 🟡 YELLOW — "Approaching breach, projected in ~19 days at current trend."**
-
-### 7. Outputs (What Feeds the Rest of the Platform)
-
-| Output | Goes to |
-|---|---|
-| Alert level (Red/Yellow/Green/Insufficient data) | Module 4 (Dashboard banner), Module 1 (Admin's active compliance flags count) |
-| Projected breach date (if applicable) | Module 4, Module 11 (Notifications) |
-| Trend direction | Module 5 (Explainer can optionally reference it — still grounded, not invented) |
-
-### 8. Prototype Scope Note
-
-Demo needs at least 2–3 seeded readings per showcase facility — a single-reading facility only ever shows "Insufficient data," which isn't useful to show judges. Worth flagging for Day 4 seeding. Trend chart visualization stays a safe cut if time is tight — the alert badge itself is the essential piece, the chart is a nice-to-have layered on working logic that already exists without it. The regression fix above adds negligible build time — it's one formula swap, not new architecture.
+# Frontend lint & production build
+cd frontend && npm run lint && npm run build
+```
 
 ---
 
-## Module 7 — Marketplace & Matching (Detailed)
+## Environment Variables
 
-### 1. Concept, Plain English
+### Backend (`backend/.env.example`)
 
-This is the Uber-style matchmaking core. Three sides post what they have or need, and ReLeaf's rule-based logic connects them — no black-box AI deciding who matches with whom, just transparent, explainable rules anyone could audit line by line.
+| Variable | Description |
+|---|---|
+| `NODE_ENV`, `PORT`, `BACKEND_URL`, `FRONTEND_URL` | Runtime mode, HTTP port, public URLs (CORS & OAuth callbacks) |
+| `MONGO_URL`, `DB_NAME` | MongoDB URI and database name |
+| `JWT_ACCESS_SECRET`, `JWT_REGISTRATION_SECRET`, `ACCESS_TOKEN_EXPIRES_IN`, `REFRESH_TOKEN_EXPIRES_IN_DAYS` | Token signing secrets (>=32 chars) and TTLs |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL` | Google OAuth 2.0 credentials |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Document storage & signed upload/download keys |
+| `AI_SERVICE_URL`, `AI_SERVICE_AUTH_HEADER`, `AI_SERVICE_API_KEY` | AI microservice endpoint & shared secret header |
+| `AI_SERVICE_TIMEOUT_MS`, `DOCUMENT_AI_TIMEOUT_MS`, `DOCUMENT_AI_MAX_RETRIES`, `DOCUMENT_AI_RETRY_DELAY_MS` | Backend-to-AI timeout and retry settings |
+| `KEEP_ALIVE_ENABLED`, `BACKEND_HEALTH_URL`, `AI_HEALTH_URL`, `KEEP_ALIVE_INTERVAL_MS`, `KEEP_ALIVE_TIMEOUT_MS`, `ACTIVE_HOURS`, `ACTIVE_TIMEZONE` | Keep-alive scheduler config (no `localhost` allowed in production) |
 
-### 2. Two-Stage Marketplace
+### AI Service (`ai/.env.example`)
 
-```
-STAGE 1: Industry ↔ Recycler        STAGE 2: Recycler ↔ Buyer
-   (waste changes hands)                (recovered product changes hands)
-```
+| Variable | Description |
+|---|---|
+| `AI_SERVICE_NAME`, `AI_SERVICE_VERSION`, `AI_ENVIRONMENT`, `AI_HOST`, `AI_PORT`, `AI_LOG_LEVEL` | Service identity, bind host/port, log verbosity |
+| `AI_CORS_ENABLED`, `AI_CORS_ORIGINS`, `AI_REQUEST_ID_HEADER` | CORS & `X-Request-ID` propagation |
+| `AI_SERVICE_AUTH_HEADER`, `AI_SERVICE_API_KEY` | Shared key authenticating backend calls |
+| `AI_MAX_REQUEST_BODY_BYTES`, `AI_ALLOWED_DOCUMENT_HOSTS` | Streaming body limit (`1048576`) & HTTPS host allowlist (`res.cloudinary.com`) |
+| `NVIDIA_API_KEY`, `NVIDIA_BASE_URL`, `NVIDIA_PRIMARY_MODEL`, `NVIDIA_FALLBACK_MODEL` | NVIDIA NIM API config (`nvidia/nemotron-3.5-super-vl-120b-a12b` primary, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` fallback) |
+| `NVIDIA_TIMEOUT_SECONDS`, `NVIDIA_MAX_TOKENS`, `NVIDIA_TEMPERATURE`, `NVIDIA_TOP_P`, `NVIDIA_MAX_RETRIES`, `NVIDIA_RETRY_DELAY_SECONDS` | Inference timeout, token budget, and retry controls |
+| `AI_PDF_MAX_PAGES`, `AI_PDF_MAX_DOWNLOAD_BYTES`, `AI_PDF_DOWNLOAD_TIMEOUT_SECONDS`, `AI_PDF_RENDER_DPI`, `AI_PDF_IMAGE_QUALITY`, `AI_PDF_PAGES_PER_AI_REQUEST`, `AI_PDF_MAX_AI_REQUESTS` | PDF safety and rendering parameters |
+| `AI_MAX_CONCURRENT_EXTRACTIONS`, `AI_PAGE_CONCURRENCY`, `AI_CACHE_TTL_SECONDS`, `AI_CACHE_MAX_ENTRIES` | Request semaphore, bounded page parallelism, and TTL cache |
 
-### 3. What Each Role Lists
+### Frontend (`frontend/.env.example`)
 
-| Role | Lists | Data source | Unit |
-|---|---|---|---|
-| Industry | Waste available: sector, quantity, Recoverable Value estimate (🟠 tagged) | Auto-populated from Module 3 | kg/day |
-| Recycler | Buyer-side: waste types accepted, remaining capacity, price offered. Seller-side: product type, quantity, price | Manually entered + Module 2 tech data | kg/day |
-| Buyer | Product wanted, quantity needed, price range | Entered directly in this module | kg/day (converted from any tonnes/month input the Buyer types, shown to them both ways) |
-
-Fix applied: the original spec had Industry/Recycler in kg/day but Buyer in tonnes/month — a silent unit mismatch that would break the Stage 2 quantity filter (Recycler's available quantity ≥ Buyer's minimum requirement) the moment real numbers hit it. Standardized on kg/day everywhere; Buyer's input field can still accept tonnes/month for convenience, but it's converted immediately, not carried through as a mismatched unit.
-
-Fix applied: Industry's listed Recoverable Value now explicitly carries Module 3's 🟠 "illustrative modelling" tag into the marketplace view. Without this, a Recycler could reasonably treat that number as a firm quote and dispute a deal later — the confidence tag has to survive the handoff from Score Engine to Marketplace, not just live on the dashboard.
-
-### 4. Rule-Based Matching Logic — Stage 1 (Industry ↔ Recycler)
-
-**Step 1 — FILTER (hard requirements)**
-
-- Waste type must be in the Recycler's accepted-technology list (explicit mapping: ammonia stripping accepts Distillery / Textile-segregated / Dairy / Pharma; a Textile listing with Module 3's segregation flag active is excluded automatically — reuses the flag directly, no separate logic needed)
-- Recycler's remaining capacity ≥ Industry's available quantity (kg/day)
-
-**Step 2 — RANK (soft criteria)**
-
-- Price fit — closest to Recycler's offered rate
-- Quantity fit — best use of Recycler's remaining capacity
-- (Full Product only) Location proximity — deferred for prototype
-
-### 5. Rule-Based Matching Logic — Stage 2 (Recycler ↔ Buyer)
-
-**Step 1 — FILTER**
-
-- Product type = exact match
-- Recycler's available quantity ≥ Buyer's minimum requirement (both in kg/day now)
-
-**Step 2 — RANK**
-
-- Price fit — within Buyer's stated range, closest to it
-- Quantity fit — best match to Buyer's stated need
-
-### 6. Why Rule-Based, Not AI Matching
-
-Every match can be explained in one sentence: "Matched because product type matched exactly, and this Recycler's price was closest to your stated range." Stronger trust signal on a marketplace handling real money than an opaque AI ranking — same design philosophy as the deterministic Score Engine, applied consistently.
-
-### 7. Deal Formation
-
-```
-Deal created → status: Pending → Confirmed → Completed
-```
-
-Completion triggers:
-
-- Module 9's Recovery Credit issued to the Industry (Stage 1 completion — verified diversion of waste from discharge into a legitimate, authorized recovery pathway)
-- Module 8's Subsidy Agent output becomes relevant to the Recycler (now has a completed, subsidy-eligible transaction)
-
-### 8. Worked Example
-
-```
-Industry: Distillery, 1,000 kg N/day available, 🟠 Recoverable Value from Module 3
-Recycler: "GreenCycle Recovery" — ammonia stripping + anaerobic digestion,
-          accepts Distillery waste, capacity 1,200 kg/day, offers ₹X/kg
-
-Stage 1: FILTER passes (waste type + capacity) → RANK by price/quantity fit
-   → Deal created: Industry ↔ GreenCycle Recovery
-
-GreenCycle lists: Ammonium Sulphate, 300 kg/day available, ₹35/kg
-Buyer: "NPK Blenders Co." — wants Ammonium Sulphate, 250 kg/day min, ₹30–40/kg range
-
-Stage 2: FILTER passes (product type + quantity, both in kg/day) → RANK by price fit
-   → Deal created: GreenCycle Recovery ↔ NPK Blenders Co.
-```
-
-### 9. Prototype Scope Note
-
-Full chain built and demoable: Industry → Recycler → Buyer, real filter/rank logic on seeded demo listings, same honest "seeded data" pattern used elsewhere. Location-based ranking deferred to Full Product — needs real geolocation data not yet available. Unit standardization (Section 3) and confidence-tag carryover are both small, low-risk fixes — no new architecture, just consistent field handling.
+| Variable | Description |
+|---|---|
+| `VITE_API_BASE_URL` | Backend API base URL |
 
 ---
 
-## Module 8 — Subsidy Discovery Agent (Detailed, Research-Grounded)
+## API Reference
 
-### 1. Concept, Plain English
+### Backend (`backend/app.mjs`)
 
-A factory or recycler doesn't lose money on nitrogen because subsidies don't exist — they lose money because nobody tells them these schemes exist or whether they qualify. This agent reads a user's own facility/product data, checks it against real Indian government schemes, and explains — honestly, with uncertainty flagged — what they might be eligible for.
+- **Health:** `GET /health`, `GET /api/health`
+- **Auth (`/api/auth`):** `GET /google`, `GET /google/callback`, `POST /refresh` (CSRF), `POST /logout` (CSRF)
+- **Registration (`/api/registration`):** `GET /session`, `GET /status`, `POST /`, `POST /resubmit`
+- **Admin (`/api/admin`):** `GET /registrations`, `GET /registrations/:userId`, `PATCH /registrations/:userId/review`
+- **Audit Logs (`/api/audit-logs`):** `GET /` (Admin)
+- **Documents (`/api/documents`):**
+  - Registration: `POST /upload-signature`, `GET /access-url/:documentId`, `POST /:documentId/extract`
+  - Operational: `POST /operational/upload-signature`, `POST /operational/industry/prepare`, `POST /operational/industry/confirm`, `POST /operational/recycler/prepare`
+- **Intake (`/api/intake`):**
+  - Industry: `POST /industry/measurements`, `GET /industry/measurements`, `GET /industry/measurements/:measurementId`
+  - Recycler: `POST /recycler/products`, `GET /recycler/products`, `GET /recycler/products/:listingId`
+  - Buyer: `POST /buyer/demands`, `GET /buyer/demands`, `GET /buyer/demands/:listingId`
+- **Scores (`/api/scores`):** `GET /latest`, `GET /history`, `GET /measurements/:measurementId`
+- **Compliance (`/api/compliance`):** `GET /early-warning`
+- **Marketplace (`/api/marketplace`):**
+  - Create listings: `POST /industry/waste`, `POST /recycler/processing`, `POST /recycler/product`, `POST /buyer/demand`
+  - Browse/Manage: `GET /listings`, `GET /listings/me`, `PATCH /listings/:listingId/close`, `GET /listings/:listingId/matches`
+  - Deals: `POST /deals`, `GET /deals/me`, `POST /deals/:dealId/accept`, `PATCH /deals/:dealId/stage`, `POST /deals/:dealId/complete`, `POST /deals/:dealId/cancel`
+- **Notifications (`/api/notifications`):** `GET /`, `PATCH /read-all`, `PATCH /:notificationId/read`
 
-### 2. Agent Pipeline
+### AI Service (`ai/app/main.py`)
 
-```
-Step 1 — Read facility/product data (sector, product type, from Module 0/2/3)
-Step 2 — Identify applicable scheme(s) — curated knowledge base + live web search
-Step 3 — Check basic eligibility conditions against user's data
-Step 4 — Compute estimated subsidy value using real published rates
-Step 5 — Flag uncertainty explicitly (e.g. "registration status unconfirmed")
-Step 6 — Explain the result in plain language
-```
-
-Live web search included from prototype stage — since it's free within our build, there's no reason to defer it to Full Product. This also directly fixes a real weakness the curated-only approach had: NBS rates change every season and GOBARdhan just launched this year — a static knowledge base would go stale fast. Live search keeps the agent's scheme data current without us manually updating it every season.
-
-### 3. Output Framing Differs by Role
-
-| Role | Framing |
-|---|---|
-| Industry | "Here's what you're eligible for" — informational |
-| Recycler | "Here's what boosts your product's economics" — actionable |
-
-### 4. Real Indian Subsidy Schemes (seeded starting knowledge base, refreshed live)
-
-**Scheme 1 — NBS (Nutrient Based Subsidy) — Recycler, Ammonium Sulphate**
-
-| | |
-|---|---|
-| Who receives it | Recycler (must be registered fertilizer manufacturer) |
-| Rate (Kharif 2026) | ₹47.32/kg Nitrogen, ₹3.16/kg Sulphur |
-| Calculated AS subsidy (FCO minimum spec) | ≈ ₹10,475/tonne |
-| Confidence | 🟡 Verified government rate; per-tonne figure is our own calculation |
-
-**Steps to apply:**
-
-1. Register as a fertilizer manufacturer under the Fertilizer (Control) Order — product must be FCO-notified grade (collides with our open FCO-eligibility question for recycled AS)
-2. Obtain Certificate of Registration for manufacture
-3. Integrate sales through iFMS/DBT via retailer point-of-sale
-4. Subsidy released to manufacturer's account based on verified sales data
-
-**Scheme 2 — GOBARdhan / National Circular Bioenergy Scheme — Recycler, CBG from spent wash/press mud**
-
-| | |
-|---|---|
-| Who receives it | Recycler (or Industry with own digestion step) |
-| Scale | ₹23,731 crore outlay, FY 2026-27 to FY 2035-36, Ministry of Petroleum and Natural Gas |
-| What it offers | Assured demand, stable pricing, capital assistance, pipeline infrastructure, credit support |
-| Administered CBG price | ~₹100/kg CBG, 10-year revenue visibility |
-| Capital subsidy | Up to ₹10 crore central financial assistance |
-| Eligible feedstock | Includes press mud — direct sugarcane/distillery byproduct |
-| Confidence | 🟡 Verified, very recent |
-
-**Steps to apply:**
-
-1. Register the project on the GOBARdhan/CBG portal (SATAT framework)
-2. Submit a Detailed Project Report
-3. Sign offtake agreement with an Oil Marketing Company or City Gas Distribution entity
-4. Commission plant, install SCADA/remote monitoring
-5. Share 3 months of performance data at minimum 80% Plant Load Factor to claim full assistance
-
-**Scheme 3 — CLCSS — Industry, mainly Textile**
-
-| | |
-|---|---|
-| Who receives it | Industry (capital investment support, e.g. segregation equipment) |
-| Confidence | 🟠 Lower — general MSME scheme, previously flagged as insufficient to flip Textile's loss-making economics |
-
-**Steps to apply:**
-
-1. Apply through State MSME nodal agency for technology upgradation
-2. Take a bank loan for the capital investment
-3. Subsidy credited against the loan, not paid as direct cash
-
-### 5. Confidence Tagging
-
-| Scheme | Tier |
-|---|---|
-| NBS rate | 🟡 Verified |
-| NBS per-tonne AS estimate | 🟠 Our calculation |
-| GOBARdhan | 🟡 Verified |
-| CLCSS | 🟠 Weakest fit |
-
-### 6. Prototype Scope
-
-3 schemes seeded as starting knowledge base (NBS, GOBARdhan, CLCSS), Admin can add more via Module 1's Subsidy Registry. Live web search runs from prototype stage, keeping rates current without manual upkeep. Agent still never auto-decides eligibility — output always carries the confidence tier, and the FCO-registration step stays flagged as unresolved until that question is answered.
+- `GET /health` — process liveness check (`200 ok`)
+- `GET /ready` — checks `AI_SERVICE_API_KEY` and `NVIDIA_API_KEY` presence (`200` / `503`)
+- `POST /api/v1/service/test` — authenticated connectivity test (`X-AI-Service-Key`)
+- `POST /api/v1/documents/extract` — extracts schema-validated JSON from a Cloudinary PDF (`cto`, `gst_certificate`, `lab_report`, `certificate_of_analysis`)
 
 ---
 
-## Module 9 — Nitrogen Credit System (Exact Calculation Design)
+## Deployment (Render + Vercel)
 
-### 1. Two Credit Types, Two Calculation Methods
+### 1. AI Service on Render (Python Web Service)
 
-| Credit Type | How it's calculated |
-|---|---|
-| Recovery Credit | Fully automatic formula — no Admin judgment needed |
-| Restoration Bonus | Formula gives Admin a suggested number, Admin confirms or adjusts within a capped range — human judgment stays, but it's not a blank guess anymore |
+- **Root Directory:** `ai`
+- **Build Command:** `pip install -e .`
+- **Start Command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+- **Health Check Path:** `/health`
+- **Environment:** Set `AI_ENVIRONMENT=production`, a rotated `NVIDIA_API_KEY`, a strong `AI_SERVICE_API_KEY`, and `AI_ALLOWED_DOCUMENT_HOSTS=res.cloudinary.com`.
 
-### 2. Recovery Credit — Exact Formula (Fully Deterministic)
+### 2. Backend API on Render (Node Web Service)
 
-| | |
-|---|---|
-| Formula | 1 Recovery Credit = 1 kg of Nitrogen actually recovered |
-| Where the number comes from | Module 3's Nitrogen Mass, for the exact quantity in a Module 7 deal that reached Completed status |
-| When it fires | Automatically, the moment a deal status changes to Completed — no separate approval step needed, since the deal completion itself is already the proof |
-| Admin's role | None — this one runs itself |
+- **Root Directory:** `backend`
+- **Build Command:** `npm install`
+- **Start Command:** `npm start`
+- **Health Check Path:** `/health`
+- **Environment:** Set `NODE_ENV=production`, `BACKEND_URL`, `FRONTEND_URL` (your Vercel URL), `GOOGLE_CALLBACK_URL`, `AI_SERVICE_URL` (your Render AI service HTTPS URL), `AI_SERVICE_API_KEY`, `MONGO_URL`, Cloudinary secrets, and keep-alive variables:
+  - `BACKEND_HEALTH_URL=https://<your-backend>.onrender.com/health`
+  - `AI_HEALTH_URL=https://<your-ai-service>.onrender.com/health`
+  - `ACTIVE_HOURS=08:00-23:00`
+  - `ACTIVE_TIMEZONE=Asia/Kolkata`
+  - **Important:** Do **not** use `localhost`, `127.0.0.1`, or `0.0.0.0` in `BACKEND_HEALTH_URL` or `AI_HEALTH_URL` in production; `backend/utils/keepAlive.mjs` explicitly rejects and skips localhost URLs when `NODE_ENV=production`.
 
-Example: Distillery deal completes at 1,000 kg N/day recovered → 1,000 Recovery Credits issued automatically.
+### 3. Frontend on Vercel (Vite SPA)
 
-### 3. Restoration Bonus — Exact Scorecard (Formula + Admin Confirms)
+- **Root Directory:** `frontend`
+- **Build Command:** `npm run build`
+- **Output Directory:** `dist`
+- **Environment Variable:** `VITE_API_BASE_URL=https://<your-backend>.onrender.com`
+- Ensure SPA fallback rewrites unknown routes to `/index.html` if deep-linking directly to React Router paths.
 
-Simple idea: bigger site pollution, bigger area cleaned, harder type of work, stronger evidence = more credits. Four numbers multiply together.
+### 4. External Keep-Alive Monitor Setup (Required for Sleeping Free Tiers)
 
-**Step 1 — Site Severity Weight (from government data, already known when site was listed)**
+> A sleeping Render free-tier web service pauses its Node.js event loop and therefore **cannot wake itself** using its own internal `setInterval` scheduler. The backend's built-in scheduler (`keepAlive.mjs`) helps keep both services warm while awake during `ACTIVE_HOURS`, but an **external monitor** is required to wake them after sleep or restarts.
 
-| Site condition | Weight |
-|---|---|
-| Severe/critical polluted site | 3 |
-| Moderately polluted | 2 |
-| Mildly degraded | 1 |
+Recommended setup (e.g., **UptimeRobot**, **Better Stack**, or **cron-job.org**):
 
-**Step 2 — Area Restored (from the claim form, in Section 5 below)**
+1. Create **two HTTP(S) monitors**:
+   - Monitor 1: `GET https://<your-backend>.onrender.com/health`
+   - Monitor 2: `GET https://<your-ai-service>.onrender.com/health`
+2. Set the check interval to **5 minutes** (matching free-tier idle timeouts).
+3. Set request timeout to **10–15 seconds** (Render cold starts may exceed 5s initially).
+4. Treat HTTP `200` as healthy (`/health` on the backend returns `503` if MongoDB is disconnected, so alerts surface DB outages too).
+5. Optionally configure maintenance windows on the external monitor to align with your `ACTIVE_HOURS` window in `ACTIVE_TIMEZONE` so free instance hours are conserved outside working hours.
 
-| | |
-|---|---|
-| Base unit | 1 credit-unit per 100 sq. meters restored |
-| Example | 500 sq. meters restored = 5 unit |
+---
 
-**Step 3 — Activity Type Weight (what kind of work was actually done)**
+## Roadmap
 
-| Activity | Weight | Why |
-|---|---|---|
-| Waste/debris removal + soil treatment | 3 | Most intensive, most impactful |
-| Water body cleaning | 3 | Directly targets nitrogen runoff |
-| Plantation/afforestation | 2 | Restorative but slower-acting |
-| General site cleanup/maintenance | 1 | Lowest impact tier |
+The following components have Mongoose schemas or UI placeholders on disk but are **not** yet implemented as live backend routes, services, or AI agents:
 
-**Step 4 — Confidence Multiplier (from the Restoration Agent's Stage 2 check)**
-
-| Agent's confidence flag | Multiplier |
-|---|---|
-| High | × 1.0 (full credit) |
-| Moderate | × 0.7 |
-| Low | × 0.4 |
-
-**The Full Formula**
-
-```
-Restoration Credit = (Area ÷ 100 sqm) × Site Severity Weight × Activity Weight × Confidence Multiplier
-```
-
-Worked example: Severe site (3) + 500 sqm restored (5 units) + water body cleaning (3) + High confidence (1.0)
-`= 5 × 3 × 3 × 1.0 = 45 Restoration Credits suggested`
-
-**Admin's actual job now**
-
-Admin sees this suggested number pre-calculated, next to the evidence. Admin can:
-
-- Approve as-is (most cases)
-- Adjust within ±20% with a required reason (e.g., photos show less coverage than claimed)
-- Reject (site returns to Available)
-
-This keeps Admin as the final human decision-maker — exactly as we've protected everywhere else — but Admin is now confirming a calculated number, not inventing one from nothing.
-
-### 4. Confidence Tagging
-
-| Element | Tier |
-|---|---|
-| Recovery Credit formula | 🟢 Deterministic, transaction-verified |
-| Restoration Bonus formula | 🟡 Structured scorecard, Admin-confirmed |
-| Weight values themselves (3/2/1 tiers) | 🟠 Our own design choice — reasonable, but not derived from an external standard, worth being upfront about if asked |
-
-### 5. Restoration Claim Submission Form (Full Detail)
-
-This is exactly what the Industry fills in when claiming a site and submitting proof.
-
-**Section A — Site Info (auto-filled, not typed by Industry)**
-
-| Field | Source |
-|---|---|
-| Site name/ID | Government dataset, pulled when site was claimed |
-| Location (coordinates + address) | Government dataset |
-| Site Severity tier | Government dataset — feeds Step 1 of the formula |
-
-**Section B — Work Details (Industry types this in)**
-
-| Field | Type | Notes |
-|---|---|---|
-| Activity type | Dropdown: Waste removal / Water body cleaning / Plantation / General cleanup | Feeds Step 3 of the formula |
-| Area restored | Number, sq. meters | Feeds Step 2 — this is self-declared, cross-checked loosely against photo coverage by the Agent |
-| Work start date | Date picker | |
-| Work completion date | Date picker | Must be after claim date, checked automatically |
-| Description of work | Free text, 50–300 words | What was physically done — methods used, materials/resources involved. Not a marketing paragraph — a factual account an Admin could act on |
-
-**Section C — Evidence (Industry uploads)**
-
-| Field | Requirement |
-|---|---|
-| Geotagged photos | Minimum 3 — Before / During / After. Each must carry geotag + timestamp metadata |
-| Photo of surrounding area (context shot) | 1 required — helps Admin judge site match, not just close-up cleanup shots |
-
-**Section D — Declaration**
-
-| Field | Type |
-|---|---|
-| Self-declaration checkbox | "I confirm this work was performed by [Company Name] and the information provided is accurate" — required before submission |
-
-### 6. What the Restoration Agent Actually Checks Against This Form
-
-| Form field | Agent's check |
-|---|---|
-| Photo geotags | Within ~200m of Section A's site coordinates |
-| Photo timestamps | Fall between Section B's start and completion dates |
-| Area restored (self-declared) | Loosely cross-checked against visible coverage in photos — flagged, not blocked, if it looks inconsistent |
-| Output | Confidence flag (High/Moderate/Low) → feeds Step 4 of the credit formula directly |
-
-### 7. Retirement Mechanic (unchanged, still non-negotiable)
-
-Once a credit is used — sold, redeemed, or claimed in an Impact Certificate — it's permanently retired, never reusable. This is what stops the same restored site or recovered nitrogen from being counted as "impact" more than once.
-
-### 8. Prototype Scope
-
-Recovery Credit formula: trivial to build, runs on existing deal-completion data. Restoration scorecard: 4 lookup tables + one multiplication — same low-complexity pattern as the Score Engine, no ML needed. Claim form: standard structured form + file upload, same UI pattern already built for Module 0/2. Admin's ±20% adjustment range: one bounded input field, not new architecture.
+- **Persisted Recovery Credit Ledger & Issuance Workflow** (`backend/models/creditLedger.model.mjs`)
+- **Admin User Directory, Account Suspension, & Profile/My Documents Endpoints** (currently `WorkspacePlaceholder` routes in `AppRoutes.jsx`)
+- **Subsidy Scheme Registry & Subsidy Agent** (`backend/models/subsidyScheme.model.mjs`)
+- **Restoration Sites, Claims, & Knowledge Base** (`restorationSite.model.mjs`, `restorationClaims.model.mjs`, `restorationKnowledge.model.mjs`)
+- **Planned AI Agents (Not Yet Implemented):** Plain-Language Explainer Agent, Registration Trust Agent, Credit Verification Assist Agent, Subsidy Eligibility Agent, and Restoration Matching Agent.
