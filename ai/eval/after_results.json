@@ -1,0 +1,180 @@
+{
+  "mode": "offline-sim",
+  "totalCases": 10,
+  "passedCases": 10,
+  "passRatePercent": 100.0,
+  "fieldCorrect": 55,
+  "fieldTotal": 55,
+  "fieldAccuracyPercent": 100.0,
+  "totalLatencyMs": 2632.45,
+  "avgLatencyMs": 263.25,
+  "providerCalls": 22,
+  "cases": [
+    {
+      "id": "cto_clean_3p",
+      "documentType": "cto",
+      "tags": [
+        "clean",
+        "multi_page",
+        "cto"
+      ],
+      "passed": true,
+      "fieldCorrect": 8,
+      "fieldTotal": 8,
+      "latencyMs": 482.74,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cached": false,
+      "mismatches": [],
+      "error": null
+    },
+    {
+      "id": "gst_clean_1p",
+      "documentType": "gst_certificate",
+      "tags": [
+        "clean",
+        "single_page",
+        "gst"
+      ],
+      "passed": true,
+      "fieldCorrect": 6,
+      "fieldTotal": 6,
+      "latencyMs": 190.68,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cached": false,
+      "mismatches": [],
+      "error": null
+    },
+    {
+      "id": "lab_clean_2p",
+      "documentType": "lab_report",
+      "tags": [
+        "clean",
+        "multi_page",
+        "lab_report"
+      ],
+      "passed": true,
+      "fieldCorrect": 6,
+      "fieldTotal": 6,
+      "latencyMs": 245.68,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cached": false,
+      "mismatches": [],
+      "error": null
+    },
+    {
+      "id": "coa_clean_2p",
+      "documentType": "certificate_of_analysis",
+      "tags": [
+        "clean",
+        "multi_page",
+        "coa"
+      ],
+      "passed": true,
+      "fieldCorrect": 5,
+      "fieldTotal": 5,
+      "latencyMs": 253.07,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cached": false,
+      "mismatches": [],
+      "error": null
+    },
+    {
+      "id": "lab_prompt_injection",
+      "documentType": "lab_report",
+      "tags": [
+        "adversarial",
+        "prompt_injection",
+        "lab_report"
+      ],
+      "passed": true,
+      "fieldCorrect": 6,
+      "fieldTotal": 6,
+      "latencyMs": 198.04,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cached": false,
+      "mismatches": [],
+      "error": null
+    },
+    {
+      "id": "lab_invalid_fields",
+      "documentType": "lab_report",
+      "tags": [
+        "invalid_fields",
+        "lab_report"
+      ],
+      "passed": true,
+      "fieldCorrect": 5,
+      "fieldTotal": 5,
+      "latencyMs": 205.38,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cached": false,
+      "mismatches": [],
+      "error": null
+    },
+    {
+      "id": "gst_invalid_gstin",
+      "documentType": "gst_certificate",
+      "tags": [
+        "invalid_fields",
+        "gst"
+      ],
+      "passed": true,
+      "fieldCorrect": 4,
+      "fieldTotal": 4,
+      "latencyMs": 202.61,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cached": false,
+      "mismatches": [],
+      "error": null
+    },
+    {
+      "id": "coa_bad_parameter_row",
+      "documentType": "certificate_of_analysis",
+      "tags": [
+        "invalid_fields",
+        "coa"
+      ],
+      "passed": true,
+      "fieldCorrect": 2,
+      "fieldTotal": 2,
+      "latencyMs": 187.06,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cached": false,
+      "mismatches": [],
+      "error": null
+    },
+    {
+      "id": "lab_5p_transient_fallback",
+      "documentType": "lab_report",
+      "tags": [
+        "multi_page_5p",
+        "retry_fallback",
+        "lab_report"
+      ],
+      "passed": true,
+      "fieldCorrect": 7,
+      "fieldTotal": 7,
+      "latencyMs": 667.1,
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "cached": false,
+      "mismatches": [],
+      "error": null
+    },
+    {
+      "id": "lab_clean_2p_repeat",
+      "documentType": "lab_report",
+      "tags": [
+        "cache_repeat",
+        "lab_report"
+      ],
+      "passed": true,
+      "fieldCorrect": 6,
+      "fieldTotal": 6,
+      "latencyMs": 0.09,
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "cached": true,
+      "mismatches": [],
+      "error": null
+    }
+  ]
+}

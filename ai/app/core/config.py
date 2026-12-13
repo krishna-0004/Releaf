@@ -119,6 +119,9 @@ class Settings:
     request_id_header: str
     max_request_body_bytes: int
     max_concurrent_extractions: int
+    ai_page_concurrency: int
+    ai_cache_ttl_seconds: int
+    ai_cache_max_entries: int
 
     service_auth_header: str
     service_api_key: str
@@ -292,6 +295,45 @@ def get_settings() -> Settings:
             ),
         ),
 
+        ai_page_concurrency=max(
+            1,
+            min(
+                _get_int(
+                    os.getenv(
+                        "AI_PAGE_CONCURRENCY"
+                    ),
+                    3,
+                ),
+                5,
+            ),
+        ),
+
+        ai_cache_ttl_seconds=max(
+            0,
+            min(
+                _get_int(
+                    os.getenv(
+                        "AI_CACHE_TTL_SECONDS"
+                    ),
+                    300,
+                ),
+                3600,
+            ),
+        ),
+
+        ai_cache_max_entries=max(
+            1,
+            min(
+                _get_int(
+                    os.getenv(
+                        "AI_CACHE_MAX_ENTRIES"
+                    ),
+                    128,
+                ),
+                1000,
+            ),
+        ),
+
         service_auth_header=(
             os.getenv(
                 "AI_SERVICE_AUTH_HEADER",
@@ -329,10 +371,10 @@ def get_settings() -> Settings:
         nvidia_primary_model=(
             os.getenv(
                 "NVIDIA_PRIMARY_MODEL",
-                "meta/llama-3.2-11b-vision-instruct",
+                "nvidia/nemotron-3.5-super-vl-120b-a12b",
             )
             .strip()
-            or "meta/llama-3.2-11b-vision-instruct"
+            or "nvidia/nemotron-3.5-super-vl-120b-a12b"
         ),
 
         nvidia_fallback_model=(
@@ -351,7 +393,7 @@ def get_settings() -> Settings:
                     os.getenv(
                         "NVIDIA_TIMEOUT_SECONDS"
                     ),
-                    45.0,
+                    30.0,
                 ),
                 120.0,
             ),
@@ -403,7 +445,7 @@ def get_settings() -> Settings:
                     os.getenv(
                         "NVIDIA_MAX_RETRIES"
                     ),
-                    1,
+                    2,
                 ),
                 3,
             ),
@@ -416,7 +458,7 @@ def get_settings() -> Settings:
                     os.getenv(
                         "NVIDIA_RETRY_DELAY_SECONDS"
                     ),
-                    1.0,
+                    0.75,
                 ),
                 5.0,
             ),

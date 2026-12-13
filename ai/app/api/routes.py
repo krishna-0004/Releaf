@@ -38,7 +38,7 @@ async def extract_document(
     payload: DocumentExtractionRequest,
     request: Request,
 ) -> ExtractionResponse:
-    service = ExtractionService(
+    service = getattr(request.app.state, "extraction_service", None) or ExtractionService(
         request.app.state.settings,
         request.app.state.nvidia_provider,
     )

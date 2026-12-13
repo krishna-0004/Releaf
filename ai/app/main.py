@@ -17,7 +17,7 @@ from app.api.routes import router as api_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.providers.nvidia import NVIDIAProvider
-from app.services.extraction import ExtractionError
+from app.services.extraction import ExtractionError, ExtractionService
 
 
 settings = get_settings()
@@ -77,6 +77,7 @@ async def lifespan(app: FastAPI):
     )
 
     provider: NVIDIAProvider | None = None
+    extraction_service: ExtractionService | None = None
 
     if settings.environment == "production":
         if not settings.service_api_key:
@@ -102,11 +103,21 @@ async def lifespan(app: FastAPI):
 
     try:
         provider = NVIDIAProvider(settings)
+        extraction_service = ExtractionService(
+            settings,
+            provider=provider,
+        )
         app.state.nvidia_provider = provider
+        app.state.extraction_service = extraction_service
 
         yield
 
     finally:
+        if extraction_service is not None:
+            try:
+                await extraction_service.close()
+            except Exception:
+                logger.exception("Extraction service cleanup failed.")
         if provider is not None:
             try:
                 await provider.close()

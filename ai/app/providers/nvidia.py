@@ -9,6 +9,7 @@ from typing import Any
 
 from openai import (
     APIConnectionError,
+    APIStatusError,
     APITimeoutError,
     AsyncOpenAI,
     BadRequestError,
@@ -176,6 +177,14 @@ class NVIDIAProvider:
     def _is_retryable_error(
         exc: Exception,
     ) -> bool:
+        if isinstance(exc, APIStatusError):
+            status_code = getattr(exc, "status_code", None)
+            if status_code in {408, 429} or (
+                isinstance(status_code, int) and status_code >= 500
+            ):
+                return True
+            return False
+
         return isinstance(
             exc,
             (
