@@ -480,6 +480,13 @@ export const operationalIndustryMeasurementConfirmSchema =
               "Sample date must use YYYY-MM-DD format",
             ),
 
+          sector: z
+            .string()
+            .trim()
+            .min(1)
+            .max(100)
+            .optional(),
+
           ammoniacalN: z
             .number()
             .finite()

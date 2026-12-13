@@ -693,33 +693,80 @@ export async function createIndustryMeasurementRecord({ auth, input }) {
     );
   }
 
-  const sourceDocument = await Document.findOne({
-    _id: input.documentId,
-    ownerId: user._id,
-  }).select("_id");
-
-  if (!sourceDocument) {
-    throw notFound("Source document was not found");
-  }
-
+  const session = await mongoose.startSession();
   let measurement;
 
   try {
-    measurement = await Measurement.create({
-      industryUserId: user._id,
+    await session.withTransaction(
+      async () => {
+        const sourceDocument = await Document.findOne({
+          _id: input.documentId,
+          ownerId: user._id,
+          entityType: "Measurement",
+          entityId: null,
+          type: "lab_report",
+          "extraction.status": "completed",
+        })
+          .select("_id")
+          .session(session);
 
-      sourceDocumentId: sourceDocument._id,
+        if (!sourceDocument) {
+          throw notFound(
+            "A completed unused Lab Report document was not found",
+          );
+        }
 
-      sampleDate: normalizeDate(measurementInput.sampleDate),
+        const created = await Measurement.create(
+          [
+            {
+              industryUserId: user._id,
+              sourceDocumentId: sourceDocument._id,
+              sampleDate: normalizeDate(measurementInput.sampleDate),
+              sector: normalizeString(measurementInput.sector),
+              readings: measurementInput.readings,
+              ...(measurementInput.laboratory && {
+                laboratory: {
+                  name: normalizeString(measurementInput.laboratory.name),
+                  nablAccredited: Boolean(
+                    measurementInput.laboratory.nablAccredited,
+                  ),
+                },
+              }),
+            },
+          ],
+          { session },
+        );
 
-      sector: normalizeString(measurementInput.sector),
+        measurement = created[0];
 
-      readings: measurementInput.readings,
+        const linkResult = await Document.updateOne(
+          {
+            _id: sourceDocument._id,
+            ownerId: user._id,
+            entityType: "Measurement",
+            entityId: null,
+            type: "lab_report",
+            "extraction.status": "completed",
+          },
+          {
+            $set: {
+              entityId: measurement._id,
+              "extraction.confirmedBy": user._id,
+              "extraction.confirmedAt": new Date(),
+            },
+          },
+          { session },
+        );
 
-      ...(measurementInput.laboratory && {
-        laboratory: measurementInput.laboratory,
-      }),
-    });
+        if (linkResult.modifiedCount !== 1) {
+          throw conflict("Lab Report document was already used");
+        }
+      },
+      {
+        readConcern: { level: "snapshot" },
+        writeConcern: { w: "majority" },
+      },
+    );
   } catch (error) {
     if (isDuplicateKeyError(error)) {
       if (Object.keys(error.keyPattern || {}).includes("sourceDocumentId")) {
@@ -734,6 +781,8 @@ export async function createIndustryMeasurementRecord({ auth, input }) {
     }
 
     throw error;
+  } finally {
+    await session.endSession();
   }
 
   /*

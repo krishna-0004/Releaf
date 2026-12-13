@@ -11,6 +11,10 @@ import {
   hashUploadToken,
 } from "../../utils/documentUpload.mjs";
 import { extractDocumentWithAI } from "./documentAI.service.mjs";
+import {
+  calculateAndPersistMeasurementScore,
+  markMeasurementScoreFailed,
+} from "../score/score.service.mjs";
 
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
 const UPLOAD_TOKEN_TTL_MS = 60 * 60 * 1000;
@@ -601,12 +605,26 @@ export async function confirmIndustryMeasurement({
           );
         }
 
+        const sector =
+          (typeof measurementInput.sector === "string" &&
+            measurementInput.sector.trim()) ||
+          user.industryProfile?.sector;
+
+        if (!sector) {
+          throw createError(
+            "Industry sector is required for measurement confirmation",
+            400,
+            "SECTOR_REQUIRED",
+          );
+        }
+
         const created = await Measurement.create(
           [
             {
               industryUserId: user._id,
               sourceDocumentId: freshDocument._id,
               sampleDate,
+              sector,
               readings: {
                 ammoniacalN: measurementInput.ammoniacalN,
                 tkn: measurementInput.tkn,
@@ -680,14 +698,29 @@ export async function confirmIndustryMeasurement({
     await dbSession.endSession();
   }
 
+  try {
+    await calculateAndPersistMeasurementScore({ measurement });
+  } catch (scoreError) {
+    try {
+      await markMeasurementScoreFailed({
+        measurement,
+        error: scoreError,
+      });
+    } catch {
+      // Preserve measurement persistence even if scoring fails.
+    }
+  }
+
   return {
     measurement: {
       id: measurement._id.toString(),
       sourceDocumentId: measurement.sourceDocumentId.toString(),
       sampleDate: measurement.sampleDate,
+      sector: measurement.sector,
       readings: measurement.readings,
       laboratory: measurement.laboratory,
       scoreStatus: measurement.scoreStatus,
+      score: measurement.score,
     },
   };
 }

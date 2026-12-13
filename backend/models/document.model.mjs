@@ -307,16 +307,6 @@ documentSchema.index(
   },
 );
 
-documentSchema.index(
-  {
-    "extraction.status": 1,
-    createdAt: -1,
-  },
-  {
-    name: "idx_documents_extraction_status_createdAt",
-  },
-);
-
 const Document = mongoose.model("Document", documentSchema);
 
 export default Document;

@@ -16,6 +16,10 @@ import {
 
 const router = express.Router();
 
+const frontendBaseUrl = (
+  process.env.FRONTEND_URL || "http://localhost:5173"
+).replace(/\/+$/, "");
+
 const authLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
   limit: 20,
@@ -51,7 +55,7 @@ router.get(
   verifyGoogleOAuthState,
   passport.authenticate("google", {
     session: false,
-    failureRedirect: `${process.env.FRONTEND_URL}/login?error=google_auth_failed`,
+    failureRedirect: `${frontendBaseUrl}/login?error=google_auth_failed`,
   }),
   googleCallback,
 );

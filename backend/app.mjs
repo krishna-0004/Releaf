@@ -1,6 +1,7 @@
 
 // app.mjs
 import express from "express";
+import crypto from "node:crypto";
 import helmet from "helmet";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -36,6 +37,19 @@ app.disable("x-powered-by");
 if (isProduction) {
   app.set("trust proxy", 1);
 }
+
+const SAFE_REQUEST_ID_REGEX = /^[A-Za-z0-9._:-]{1,128}$/;
+
+app.use((req, res, next) => {
+  const incoming = req.headers["x-request-id"];
+  const requestId =
+    typeof incoming === "string" && SAFE_REQUEST_ID_REGEX.test(incoming.trim())
+      ? incoming.trim()
+      : crypto.randomUUID();
+  req.id = requestId;
+  res.setHeader("X-Request-ID", requestId);
+  next();
+});
 
 // * Security
 app.use(

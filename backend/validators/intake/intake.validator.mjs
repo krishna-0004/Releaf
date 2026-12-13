@@ -157,11 +157,52 @@ const paginationSchema = z.object({
 /* Industry Measurement Create                                                 */
 /* ========================================================================== */
 
+const industryMeasurementReadingsSchema = z
+  .object({
+    ammoniacalN: z.number().finite().min(0).max(10000),
+    tkn: z.number().finite().min(0).max(10000),
+    ph: z.number().finite().min(0).max(14),
+    effluentVolume: z.number().finite().min(0).max(10000000).optional(),
+    effluentVolumeUnit: z.enum(["kld", "litres_day", "m3_day"]).optional(),
+    effluentVolumeKld: z.number().finite().min(0).max(10000000).optional(),
+  })
+  .strict()
+  .superRefine((readings, ctx) => {
+    if (
+      readings.effluentVolume === undefined &&
+      readings.effluentVolumeKld === undefined
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["effluentVolume"],
+        message: "Effluent volume is required",
+      });
+    }
+  });
+
+const industryMeasurementLabSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200),
+    nablAccredited: z.boolean().default(false),
+    nablAccreditationNumber: z.string().trim().max(200).optional(),
+  })
+  .strict();
+
 export const industryMeasurementCreateSchema = z
   .object({
     documentId: objectId,
 
-    measurement: z.object({}).passthrough(),
+    measurement: z
+      .object({
+        sampleDate: z
+          .string()
+          .trim()
+          .regex(ISO_DATE_REGEX, "Sample date must use YYYY-MM-DD format"),
+        sector: z.string().trim().min(1).max(100),
+        readings: industryMeasurementReadingsSchema,
+        laboratory: industryMeasurementLabSchema.optional(),
+      })
+      .strict(),
   })
   .strict();
 
