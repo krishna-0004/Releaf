@@ -606,7 +606,7 @@ marketplaceListingSchema.index(
   },
 );
 
-marketplaceListingSchema.pre("validate", function ensureRemainingQuantity(next) {
+marketplaceListingSchema.pre("validate", function ensureRemainingQuantity() {
   if (
     this.listingType === "industry_waste" &&
     this.wasteOffer &&
@@ -633,8 +633,6 @@ marketplaceListingSchema.pre("validate", function ensureRemainingQuantity(next) 
     this.demand.remainingQuantityKgPerDay =
       this.demand.requiredQuantityKgPerDay;
   }
-
-  next();
 });
 
 const MarketplaceListing = mongoose.model(

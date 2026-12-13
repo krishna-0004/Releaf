@@ -342,11 +342,9 @@ const IMMUTABLE_AUDIT_OPERATIONS = [
 ];
 
 for (const operation of IMMUTABLE_AUDIT_OPERATIONS) {
-  auditLogSchema.pre(operation, function preventAuditMutation(next) {
-    next(
-      new Error(
-        "Audit logs are append-only and cannot be modified or deleted",
-      ),
+  auditLogSchema.pre(operation, function preventAuditMutation() {
+    throw new Error(
+      "Audit logs are append-only and cannot be modified or deleted",
     );
   });
 }

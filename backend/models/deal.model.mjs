@@ -457,7 +457,7 @@ const dealSchema = new Schema(
   },
 );
 
-dealSchema.pre("validate", function validateDeal(next) {
+dealSchema.pre("validate", function validateDeal() {
   const expectedRoles = {
     industry_recycler: {
       seller: "industry",
@@ -473,16 +473,14 @@ dealSchema.pre("validate", function validateDeal(next) {
   const expected = expectedRoles[this.dealType];
 
   if (!expected) {
-    return next(new Error("Invalid deal type"));
+    throw new Error("Invalid deal type");
   }
 
   if (
     this.seller?.role !== expected.seller ||
     this.buyer?.role !== expected.buyer
   ) {
-    return next(
-      new Error("Deal parties do not match the selected deal type"),
-    );
+    throw new Error("Deal parties do not match the selected deal type");
   }
 
   if (
@@ -490,7 +488,7 @@ dealSchema.pre("validate", function validateDeal(next) {
     this.buyer?.userId &&
     String(this.seller.userId) === String(this.buyer.userId)
   ) {
-    return next(new Error("Deal seller and buyer must be different users"));
+    throw new Error("Deal seller and buyer must be different users");
   }
 
   if (
@@ -498,10 +496,8 @@ dealSchema.pre("validate", function validateDeal(next) {
     this.targetListingId &&
     String(this.sourceListingId) === String(this.targetListingId)
   ) {
-    return next(new Error("Deal source and target listings must be different"));
+    throw new Error("Deal source and target listings must be different");
   }
-
-  return next();
 });
 
 /* ========================================================================== */
