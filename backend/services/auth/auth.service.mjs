@@ -312,7 +312,24 @@ async function performRefreshRotation(rawRefreshToken, tokenHash) {
    * another authentication pair.
    */
   const user = await User.findById(token.userId)
-    .select("_id role status profileCompleted")
+    .select(
+      [
+        "_id",
+        "role",
+        "status",
+        "profileCompleted",
+        "company",
+        "contact.personName",
+        "contact.email",
+        "address",
+        "industryProfile.industryId",
+        "industryProfile.sector",
+        "industryProfile.pollutionCategory",
+        "recyclerProfile.recoveryTechnologies",
+        "recyclerProfile.processingCapacity",
+        "buyerProfile.productsWanted",
+      ].join(" "),
+    )
     .lean();
 
   if (!user) {

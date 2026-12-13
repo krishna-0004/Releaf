@@ -128,6 +128,18 @@ export async function refreshAccessToken(req, res, next) {
           role: result.user.role,
           status: result.user.status,
           profileCompleted: result.user.profileCompleted,
+          company: result.user.company,
+          contact: result.user.contact,
+          address: result.user.address,
+          ...(result.user.industryProfile
+            ? { industryProfile: result.user.industryProfile }
+            : {}),
+          ...(result.user.recyclerProfile
+            ? { recyclerProfile: result.user.recyclerProfile }
+            : {}),
+          ...(result.user.buyerProfile
+            ? { buyerProfile: result.user.buyerProfile }
+            : {}),
         },
       },
     });
