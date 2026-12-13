@@ -7,9 +7,11 @@ import http from 'http';
 import mongoose from "mongoose";
 
 import { ConnectDB } from "./configs/db.mjs";
+import { startKeepAlive } from "./utils/keepAlive.mjs";
 
 const PORT = process.env.PORT || 4000;
 let server;
+let keepAliveHandle;
 let shuttingDown = false;
 
 async function start() {
@@ -22,6 +24,7 @@ async function start() {
             console.log(
                 `server running at ${process.env.BACKEND_URL || `http://localhost:${PORT}`}`
             );
+            keepAliveHandle = startKeepAlive();
         });
 
         server.on("error", (err) => {
@@ -39,6 +42,8 @@ async function shutdown(signal) {
   shuttingDown = true;
 
   console.log(`\nReceived ${signal}. Closing server...`);
+
+  keepAliveHandle?.stop();
 
   if (server) {
     await new Promise((resolve) => {

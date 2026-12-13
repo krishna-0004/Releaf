@@ -96,7 +96,8 @@ const globalLimiter = rateLimit({
   limit: 100,
   standardHeaders: "draft-7",
   legacyHeaders: false,
-  skip: (req) => req.path.startsWith("/api/health"),
+  skip: (req) =>
+    req.path === "/health" || req.path.startsWith("/api/health"),
   message: {
     success: false,
     message: "Too many requests. Please try again later.",
@@ -106,6 +107,7 @@ const globalLimiter = rateLimit({
 app.use(globalLimiter);
 
 // ROUTES
+app.use("/health", healthRouters);
 app.use("/api/health", healthRouters);
 
 app.use("/api/documents", documentRoutes)
