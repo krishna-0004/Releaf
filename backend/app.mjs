@@ -21,7 +21,7 @@ import adminRoutes from "./routes/admin/admin.routes.mjs";
 import intakeRoutes from "./routes/intake/intake.routes.mjs";
 import scoreRoutes from "./routes/score/score.routes.mjs";
 import complianceRoutes from "./routes/compliance/compliance.routes.mjs";
-// import marketplaceRoutes from "./routes/marketplace/marketplace.routes.mjs";
+import marketplaceRoutes from "./routes/marketplace/marketplace.routes.mjs";
 
 import notificationRoutes from "./routes/notification/notification.routes.mjs";
 import auditRoutes from "./routes/audit/audit.routes.mjs";
@@ -115,7 +115,7 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/intake", intakeRoutes);
 app.use("/api/scores", scoreRoutes);
 app.use("/api/compliance",complianceRoutes);
-// app.use("/api/marketplace", marketplaceRoutes);
+app.use("/api/marketplace", marketplaceRoutes);
 
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/audit-logs", auditRoutes);

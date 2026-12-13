@@ -384,6 +384,7 @@ export async function findIndustryRecyclerMatches(industryListing) {
       $gte: requiredQuantity,
     },
   })
+    .populate("ownerId", "company.name address.city address.state role")
     .select(
       [
         "_id",
@@ -566,6 +567,7 @@ export async function findRecyclerBuyerMatches(productListing) {
       $gt: 0,
     },
   })
+    .populate("ownerId", "company.name address.city address.state role")
     .select(
       [
         "_id",

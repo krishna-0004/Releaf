@@ -1,743 +1,215 @@
-// services/marketplace/marketplaceMatching.service.mjs
+// validators/marketplace/marketplace.validator.mjs
 
-import MarketplaceListing from "../../models/marketplaceListing.model.mjs";
+import { z } from "zod";
 
-/* ========================================================================== */
-/* CONSTANTS                                                                  */
-/* ========================================================================== */
+const OBJECT_ID_REGEX = /^[a-f\d]{24}$/i;
 
-const ENGINE_VERSION = "marketplace_matching_v5";
+const objectId = z
+  .string()
+  .trim()
+  .regex(OBJECT_ID_REGEX, "Invalid MongoDB ObjectId");
 
-const ACTIVE_STATUSES = Object.freeze(["active", "partially_matched"]);
-
-const WASTE_TYPES = Object.freeze([
+const WASTE_TYPES = [
   "distillery",
   "textile",
   "dairy",
   "pharma",
   "sewage_stp",
   "other",
-]);
+];
 
-const PRODUCT_TYPES = Object.freeze(["ammonium_sulphate", "cbg", "fom"]);
+const PRODUCT_TYPES = ["ammonium_sulphate", "cbg", "fom"];
 
-/*
- * Explicit technology compatibility.
- *
- * "other" is intentionally NOT a wildcard.
- *
- * sewage_stp is currently excluded from marketplace matching
- * because Module 7 does not define a compatible recovery path
- * for that stream.
- */
-const TECHNOLOGY_WASTE_MAP = Object.freeze({
-  ammonia_stripping: new Set(["distillery", "textile", "dairy", "pharma"]),
+const PROCESSING_TECHNOLOGIES = [
+  "ammonia_stripping",
+  "anaerobic_digestion",
+  "composting",
+  "other",
+];
 
-  anaerobic_digestion: new Set(["distillery", "dairy"]),
+const DEAL_TYPES = ["industry_recycler", "recycler_buyer"];
 
-  composting: new Set(["other"]),
+const DEAL_STAGES = ["processing", "dispatched", "delivered"];
 
-  other: new Set(),
-});
+const DEAL_STATUSES = [
+  "pending",
+  "active",
+  "completed",
+  "cancelled",
+  "failed",
+];
 
-/*
- * Stage 1:
- *
- * Hard filters:
- *   - compatible waste type
- *   - compatible technology
- *   - sufficient capacity
- *   - textile segregation not blocked
- *
- * Ranking:
- *   - price competitiveness: 70%
- *   - capacity fit: 30%
- *
- * There is no Industry-side target processing price in
- * the current model, so Stage 1 price scoring is relative
- * to the valid candidate set.
- *
- * Stage 2:
- *
- * Hard filters:
- *   - exact product type
- *   - sufficient quantity
- *
- * Ranking:
- *   - buyer price fit: 70%
- *   - quantity fit: 30%
- */
+const LISTING_TYPES = [
+  "industry_waste",
+  "recycler_processing",
+  "recycler_product",
+  "buyer_demand",
+];
 
 /* ========================================================================== */
-/* HELPERS                                                                    */
+/* Params                                                                     */
 /* ========================================================================== */
 
-function roundScore(value, decimals = 2) {
-  if (!Number.isFinite(value)) {
-    return 0;
-  }
+export const listingIdParamSchema = {
+  params: z
+    .object({
+      listingId: objectId,
+    })
+    .strict(),
+};
 
-  const factor = 10 ** decimals;
-
-  return Math.round(Math.max(0, Math.min(100, value)) * factor) / factor;
-}
-
-function isFinitePositive(value) {
-  return Number.isFinite(value) && value > 0;
-}
-
-function isListingCurrentlyValid(listing, now = new Date()) {
-  if (!listing) {
-    return false;
-  }
-
-  if (listing.validFrom) {
-    const validFrom = new Date(listing.validFrom);
-
-    if (!Number.isFinite(validFrom.getTime())) {
-      return false;
-    }
-
-    if (validFrom > now) {
-      return false;
-    }
-  }
-
-  if (listing.validUntil) {
-    const validUntil = new Date(listing.validUntil);
-
-    if (!Number.isFinite(validUntil.getTime())) {
-      return false;
-    }
-
-    if (validUntil <= now) {
-      return false;
-    }
-  }
-
-  return true;
-}
-
-function buildValidityFilter(now = new Date()) {
-  return {
-    $and: [
-      {
-        $or: [
-          {
-            validFrom: {
-              $exists: false,
-            },
-          },
-          {
-            validFrom: null,
-          },
-          {
-            validFrom: {
-              $lte: now,
-            },
-          },
-        ],
-      },
-
-      {
-        $or: [
-          {
-            validUntil: {
-              $exists: false,
-            },
-          },
-          {
-            validUntil: null,
-          },
-          {
-            validUntil: {
-              $gt: now,
-            },
-          },
-        ],
-      },
-    ],
-  };
-}
-
-function getQuantityFitRatio(available, required) {
-  if (
-    !Number.isFinite(available) ||
-    !Number.isFinite(required) ||
-    required <= 0
-  ) {
-    return 0;
-  }
-
-  /*
-   * Exactly enough capacity/quantity = 100.
-   * Additional excess does not increase the score.
-   */
-  return Math.min(available / required, 1);
-}
-
-function getProductPurity(productOffer) {
-  const purity = productOffer?.quality?.ammoniacalNitrogenPercent;
-
-  return Number.isFinite(purity) ? purity : null;
-}
-
-function hasTechnologyForWaste(processingOffer, wasteType) {
-  if (!processingOffer) {
-    return false;
-  }
-
-  const technologies = Array.isArray(processingOffer.processingTechnologies)
-    ? processingOffer.processingTechnologies
-    : [];
-
-  return technologies.some((technology) => {
-    const supportedWasteTypes = TECHNOLOGY_WASTE_MAP[technology];
-
-    return (
-      supportedWasteTypes instanceof Set && supportedWasteTypes.has(wasteType)
-    );
-  });
-}
-
-function calculateRelativeStage1PriceScores(candidates) {
-  const prices = candidates
-    .map((candidate) => candidate.processingOffer?.offeredPricePerKg)
-    .filter((price) => Number.isFinite(price) && price >= 0);
-
-  const scores = new Map();
-
-  if (!prices.length) {
-    return scores;
-  }
-
-  const minPrice = Math.min(...prices);
-  const maxPrice = Math.max(...prices);
-
-  for (const candidate of candidates) {
-    const price = candidate.processingOffer?.offeredPricePerKg;
-
-    if (!Number.isFinite(price) || price < 0) {
-      scores.set(String(candidate._id), 0);
-
-      continue;
-    }
-
-    if (maxPrice === minPrice) {
-      scores.set(String(candidate._id), 100);
-
-      continue;
-    }
-
-    /*
-     * Cheapest valid candidate = 100.
-     * Most expensive valid candidate = 0.
-     */
-    const score = ((maxPrice - price) / (maxPrice - minPrice)) * 100;
-
-    scores.set(String(candidate._id), roundScore(score));
-  }
-
-  return scores;
-}
-
-function calculateStage2PriceFit(price, minPrice, maxPrice) {
-  if (
-    !Number.isFinite(price) ||
-    !Number.isFinite(minPrice) ||
-    !Number.isFinite(maxPrice) ||
-    minPrice < 0 ||
-    maxPrice < minPrice
-  ) {
-    return 0;
-  }
-
-  if (price >= minPrice && price <= maxPrice) {
-    return 100;
-  }
-
-  /*
-   * Outside the buyer range, score by distance
-   * from the nearest range boundary.
-   *
-   * This is ranking only.
-   */
-  if (price < minPrice) {
-    const difference = minPrice - price;
-
-    return Math.max(0, 100 * (1 - difference / Math.max(minPrice, 1)));
-  }
-
-  const difference = price - maxPrice;
-
-  return Math.max(0, 100 * (1 - difference / Math.max(maxPrice, 1)));
-}
-
-function buildStage1Explanation({
-  wasteType,
-  capacity,
-  requiredQuantity,
-  offeredPrice,
-}) {
-  return (
-    `Matched because the recycler accepts ${wasteType} waste, ` +
-    `has compatible processing technology, and has sufficient ` +
-    `remaining capacity (${capacity} kg/day) for the required ` +
-    `quantity (${requiredQuantity} kg/day). ` +
-    `The ranking uses relative recycler price competitiveness ` +
-    `and capacity fit. ` +
-    `Recycler processing price: ₹${offeredPrice}/kg.`
-  );
-}
-
-function buildStage2Explanation({
-  productType,
-  availableQuantity,
-  requiredQuantity,
-  offerPrice,
-  minPrice,
-  maxPrice,
-  priceMatched,
-}) {
-  if (priceMatched) {
-    return (
-      `Matched because the product type is ${productType}, ` +
-      `available quantity (${availableQuantity} kg/day) is ` +
-      `sufficient for the buyer requirement (${requiredQuantity} kg/day), ` +
-      `and the offer price of ₹${offerPrice}/kg is within ` +
-      `the buyer's target range of ₹${minPrice}–₹${maxPrice}/kg.`
-    );
-  }
-
-  return (
-    `Matched because the product type is ${productType} and ` +
-    `available quantity (${availableQuantity} kg/day) is sufficient ` +
-    `for the buyer requirement (${requiredQuantity} kg/day). ` +
-    `The offer price of ₹${offerPrice}/kg is outside the buyer's ` +
-    `target range of ₹${minPrice}–₹${maxPrice}/kg, so price fit ` +
-    `reduces the ranking score instead of rejecting the match.`
-  );
-}
+export const dealIdParamSchema = {
+  params: z
+    .object({
+      dealId: objectId,
+    })
+    .strict(),
+};
 
 /* ========================================================================== */
-/* STAGE 1 - INDUSTRY -> RECYCLER                                             */
+/* Queries                                                                    */
 /* ========================================================================== */
 
-export async function findIndustryRecyclerMatches(industryListing) {
-  const wasteOffer = industryListing?.wasteOffer;
-
-  if (!wasteOffer || !isFinitePositive(wasteOffer.remainingQuantityKgPerDay)) {
-    return [];
-  }
-
-  const wasteType = wasteOffer.wasteType;
-
-  if (!WASTE_TYPES.includes(wasteType)) {
-    return [];
-  }
-
-  /*
-   * sewage_stp currently has no defined
-   * compatible recovery technology.
-   */
-  if (wasteType === "sewage_stp") {
-    return [];
-  }
-
-  /*
-   * Textile waste is blocked when the measurement
-   * explicitly says segregation is required.
-   */
-  const segregationBlocked =
-    wasteType === "textile" && wasteOffer.segregationFlag === true;
-
-  if (segregationBlocked) {
-    return [];
-  }
-
-  const requiredQuantity = wasteOffer.remainingQuantityKgPerDay;
-
-  const now = new Date();
-
-  /*
-   * IMPORTANT:
-   *
-   * This query applies all database-level hard filters.
-   * The remaining technology check is deterministic and
-   * performed in memory.
-   *
-   * This means one database query serves the entire
-   * Stage 1 candidate set.
-   */
-  const recyclers = await MarketplaceListing.find({
-    listingType: "recycler_processing",
-
-    status: {
-      $in: ACTIVE_STATUSES,
-    },
-
-    ...buildValidityFilter(now),
-
-    "processingOffer.acceptedWasteTypes": wasteType,
-
-    "processingOffer.remainingCapacityKgPerDay": {
-      $gte: requiredQuantity,
-    },
-  })
-    .select(
-      [
-        "_id",
-        "listingId",
-        "ownerId",
-        "status",
-        "validFrom",
-        "validUntil",
-        "processingOffer",
-        "createdAt",
-        "updatedAt",
-      ].join(" "),
-    )
-    .lean();
-
-  if (!recyclers.length) {
-    return [];
-  }
-
-  const validRecyclers = recyclers.filter((recycler) =>
-    isListingCurrentlyValid(recycler, now),
-  );
-
-  const priceScores = calculateRelativeStage1PriceScores(validRecyclers);
-
-  const results = [];
-
-  for (const recycler of validRecyclers) {
-    const processingOffer = recycler.processingOffer;
-
-    if (!processingOffer) {
-      continue;
-    }
-
-    const technologyMatched = hasTechnologyForWaste(processingOffer, wasteType);
-
-    if (!technologyMatched) {
-      continue;
-    }
-
-    const capacity = processingOffer.remainingCapacityKgPerDay;
-
-    const capacityMatched =
-      Number.isFinite(capacity) && capacity >= requiredQuantity;
-
-    if (!capacityMatched) {
-      continue;
-    }
-
-    const quantityFit = getQuantityFitRatio(capacity, requiredQuantity);
-
-    const priceFit = priceScores.get(String(recycler._id)) ?? 0;
-
-    /*
-     * SINGLE SOURCE OF TRUTH:
-     *
-     * Stage 1 score =
-     *   70% price
-     *   30% capacity fit
-     */
-    const score = priceFit * 0.7 + quantityFit * 100 * 0.3;
-
-    results.push({
-      listing: recycler,
-
-      matchingScore: roundScore(score),
-
-      ranking: {
-        score: roundScore(score),
-
-        priceFit: roundScore(priceFit),
-
-        quantityFit: roundScore(quantityFit * 100),
-
-        offeredPricePerKg: processingOffer.offeredPricePerKg,
-
-        rankingMethod: "price_competitiveness_70_capacity_fit_30",
-      },
-
-      criteria: {
-        wasteTypeMatched: true,
-
-        productTypeMatched: null,
-
-        quantityMatched: true,
-
-        purityMatched: null,
-
-        capacityMatched: true,
-
-        priceMatched: null,
-
-        locationMatched: null,
-
-        technologyMatched: true,
-
-        segregationBlocked: false,
-      },
-
-      explanation: buildStage1Explanation({
-        wasteType,
-
-        capacity,
-
-        requiredQuantity,
-
-        offeredPrice: processingOffer.offeredPricePerKg,
-      }),
-    });
-  }
-
-  return results.sort((a, b) => {
-    if (b.matchingScore !== a.matchingScore) {
-      return b.matchingScore - a.matchingScore;
-    }
-
-    const aPrice = a.ranking?.offeredPricePerKg ?? Number.POSITIVE_INFINITY;
-
-    const bPrice = b.ranking?.offeredPricePerKg ?? Number.POSITIVE_INFINITY;
-
-    if (aPrice !== bPrice) {
-      return aPrice - bPrice;
-    }
-
-    const aCapacity =
-      a.listing?.processingOffer?.remainingCapacityKgPerDay ?? 0;
-
-    const bCapacity =
-      b.listing?.processingOffer?.remainingCapacityKgPerDay ?? 0;
-
-    if (aCapacity !== bCapacity) {
-      return aCapacity - bCapacity;
-    }
-
-    return String(a.listing._id).localeCompare(String(b.listing._id));
-  });
-}
+export const listingQuerySchema = {
+  query: z
+    .object({
+      page: z.coerce.number().int().min(1).max(100000).default(1),
+      limit: z.coerce.number().int().min(1).max(100).default(20),
+      productType: z.enum(PRODUCT_TYPES).optional(),
+      wasteType: z.enum(WASTE_TYPES).optional(),
+      listingType: z.enum(LISTING_TYPES).optional(),
+      status: z.enum(DEAL_STATUSES).optional(),
+      dealType: z.enum(DEAL_TYPES).optional(),
+    })
+    .strict(),
+};
 
 /* ========================================================================== */
-/* STAGE 2 - RECYCLER -> BUYER                                                */
+/* Listings                                                                   */
 /* ========================================================================== */
 
-export async function findRecyclerBuyerMatches(productListing) {
-  const productOffer = productListing?.productOffer;
+export const createIndustryWasteListingSchema = {
+  body: z
+    .object({
+      measurementId: objectId,
+    })
+    .strict(),
+};
 
-  if (
-    !productOffer ||
-    !isFinitePositive(productOffer.remainingQuantityKgPerDay)
-  ) {
-    return [];
-  }
+export const createRecyclerProcessingListingSchema = {
+  body: z
+    .object({
+      acceptedWasteTypes: z
+        .array(z.enum(WASTE_TYPES))
+        .min(1, "At least one accepted waste type is required")
+        .max(10),
+      processingTechnologies: z
+        .array(z.enum(PROCESSING_TECHNOLOGIES))
+        .min(1, "At least one processing technology is required")
+        .max(10),
+      remainingCapacityKgPerDay: z.number().finite().positive().max(10000000),
+      offeredPricePerKg: z.number().finite().min(0).max(1000000),
+    })
+    .strict(),
+};
 
-  const productType = productOffer.productType;
+export const createRecyclerProductListingSchema = {
+  body: z
+    .object({
+      productType: z.enum(PRODUCT_TYPES),
+      originalQuantityTonnes: z.number().finite().positive().max(100000),
+      availabilityPeriodDays: z.number().int().positive().max(3650),
+      offerPricePerKg: z.number().finite().min(0).max(1000000),
+      originalPricePerTonne: z.number().finite().min(0).max(100000000),
+      productionDate: z.string().trim().min(1).max(40),
+      batchNumber: z.string().trim().min(2).max(100),
+      certificateOfAnalysisDocumentId: objectId,
+      quality: z
+        .object({
+          ammoniacalNitrogenPercent: z.number().finite().min(0).max(100).optional(),
+          moisturePercent: z.number().finite().min(0).max(100).optional(),
+          freeAcidityPercent: z.number().finite().min(0).max(100).optional(),
+          sulphurPercent: z.number().finite().min(0).max(100).optional(),
+          fcoStatus: z.enum(["passed", "failed", "not_applicable"]).optional(),
+        })
+        .strict()
+        .optional(),
+    })
+    .strict(),
+};
 
-  if (!PRODUCT_TYPES.includes(productType)) {
-    return [];
-  }
-
-  const availableQuantity = productOffer.remainingQuantityKgPerDay;
-
-  const now = new Date();
-
-  /*
-   * One candidate query for all buyers.
-   *
-   * No per-buyer database query is performed.
-   */
-  const buyers = await MarketplaceListing.find({
-    listingType: "buyer_demand",
-
-    status: {
-      $in: ACTIVE_STATUSES,
-    },
-
-    ...buildValidityFilter(now),
-
-    "demand.productType": productType,
-
-    "demand.remainingQuantityKgPerDay": {
-      $gt: 0,
-    },
-  })
-    .select(
-      [
-        "_id",
-        "listingId",
-        "ownerId",
-        "status",
-        "validFrom",
-        "validUntil",
-        "demand",
-        "createdAt",
-        "updatedAt",
-      ].join(" "),
-    )
-    .lean();
-
-  if (!buyers.length) {
-    return [];
-  }
-
-  const purity = getProductPurity(productOffer);
-
-  const results = [];
-
-  for (const buyer of buyers) {
-    const demand = buyer.demand;
-
-    if (!demand) {
-      continue;
-    }
-
-    if (!isListingCurrentlyValid(buyer, now)) {
-      continue;
-    }
-
-    /*
-     * HARD FILTER #1:
-     * exact product type.
-     */
-    if (demand.productType !== productType) {
-      continue;
-    }
-
-    /*
-     * HARD FILTER #2:
-     * sufficient quantity.
-     */
-    const requiredQuantity = demand.remainingQuantityKgPerDay;
-
-    if (
-      !Number.isFinite(requiredQuantity) ||
-      requiredQuantity <= 0 ||
-      availableQuantity < requiredQuantity
-    ) {
-      continue;
-    }
-
-    /*
-     * Purity is intentionally a ranking/criteria
-     * field and not a hard Stage 2 filter.
-     */
-    const purityMatched =
-      demand.minimumPurityPercent == null
-        ? true
-        : purity != null && purity >= demand.minimumPurityPercent;
-
-    const priceFit = calculateStage2PriceFit(
-      productOffer.offerPricePerKg,
-
-      demand.targetPriceMinPerKg,
-
-      demand.targetPriceMaxPerKg,
-    );
-
-    const quantityFit = getQuantityFitRatio(
-      availableQuantity,
-      requiredQuantity,
-    );
-
-    /*
-     * SINGLE SOURCE OF TRUTH:
-     *
-     * Stage 2 score =
-     *   70% price fit
-     *   30% quantity fit
-     */
-    const score = priceFit * 0.7 + quantityFit * 100 * 0.3;
-
-    const priceMatched =
-      Number.isFinite(productOffer.offerPricePerKg) &&
-      productOffer.offerPricePerKg >= demand.targetPriceMinPerKg &&
-      productOffer.offerPricePerKg <= demand.targetPriceMaxPerKg;
-
-    results.push({
-      listing: buyer,
-
-      matchingScore: roundScore(score),
-
-      ranking: {
-        score: roundScore(score),
-
-        priceFit: roundScore(priceFit),
-
-        quantityFit: roundScore(quantityFit * 100),
-
-        offerPricePerKg: productOffer.offerPricePerKg,
-
-        targetPriceMinPerKg: demand.targetPriceMinPerKg,
-
-        targetPriceMaxPerKg: demand.targetPriceMaxPerKg,
-
-        rankingMethod: "price_fit_70_quantity_fit_30",
-      },
-
-      criteria: {
-        wasteTypeMatched: null,
-
-        productTypeMatched: true,
-
-        quantityMatched: true,
-
-        purityMatched,
-
-        capacityMatched: null,
-
-        priceMatched,
-
-        locationMatched: null,
-
-        technologyMatched: null,
-
-        segregationBlocked: false,
-      },
-
-      explanation: buildStage2Explanation({
-        productType,
-
-        availableQuantity,
-
-        requiredQuantity,
-
-        offerPrice: productOffer.offerPricePerKg,
-
-        minPrice: demand.targetPriceMinPerKg,
-
-        maxPrice: demand.targetPriceMaxPerKg,
-
-        priceMatched,
-      }),
-    });
-  }
-
-  return results.sort((a, b) => {
-    if (b.matchingScore !== a.matchingScore) {
-      return b.matchingScore - a.matchingScore;
-    }
-
-    const aPrice = a.ranking?.offerPricePerKg ?? Number.POSITIVE_INFINITY;
-
-    const bPrice = b.ranking?.offerPricePerKg ?? Number.POSITIVE_INFINITY;
-
-    if (aPrice !== bPrice) {
-      return aPrice - bPrice;
-    }
-
-    return String(a.listing._id).localeCompare(String(b.listing._id));
-  });
-}
+export const createBuyerDemandListingSchema = {
+  body: z
+    .object({
+      productType: z.enum(PRODUCT_TYPES),
+      requirementType: z.enum(["one_time", "recurring"]),
+      originalQuantityTonnes: z.number().finite().positive().max(100000),
+      requirementPeriodDays: z.number().int().positive().max(3650),
+      minimumPurityPercent: z.number().finite().min(0).max(100).optional(),
+      targetPriceMinPerKg: z.number().finite().min(0).max(1000000),
+      targetPriceMaxPerKg: z.number().finite().min(0).max(1000000),
+      deliveryLocation: z
+        .object({
+          addressLine: z.string().trim().min(2).max(300).optional(),
+          city: z.string().trim().min(2).max(100),
+          district: z.string().trim().max(100).optional(),
+          state: z.string().trim().min(2).max(100),
+          pincode: z.string().trim().regex(/^\d{6}$/, "Invalid pincode"),
+        })
+        .strict(),
+    })
+    .strict()
+    .superRefine((data, ctx) => {
+      if (data.targetPriceMaxPerKg < data.targetPriceMinPerKg) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["targetPriceMaxPerKg"],
+          message: "Maximum target price must be >= minimum target price",
+        });
+      }
+    }),
+};
 
 /* ========================================================================== */
-/* ENGINE VERSION                                                             */
+/* Deals                                                                      */
 /* ========================================================================== */
 
-export function getMatchingEngineVersion() {
-  return ENGINE_VERSION;
-}
+export const matchListingSchema = {
+  body: z
+    .object({
+      dealType: z.enum(DEAL_TYPES),
+      sourceListingId: objectId,
+      targetListingId: objectId,
+      quantityKg: z.number().finite().positive().max(10000000),
+      pricePerKg: z.number().finite().min(0).max(1000000),
+    })
+    .strict(),
+};
+
+export const updateDealStageSchema = {
+  params: dealIdParamSchema.params,
+  body: z
+    .object({
+      stage: z.enum(DEAL_STAGES),
+    })
+    .strict(),
+};
+
+export const completeDealSchema = {
+  params: dealIdParamSchema.params,
+  body: z
+    .object({
+      completedQuantityKg: z.number().finite().positive().max(10000000),
+      completionNotes: z.string().trim().max(2000).optional(),
+    })
+    .strict(),
+};
+
+export const cancelDealSchema = {
+  params: dealIdParamSchema.params,
+  body: z
+    .object({
+      reason: z.string().trim().min(1).max(1000).default("Cancelled by user"),
+    })
+    .strict(),
+};

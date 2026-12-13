@@ -3,8 +3,8 @@
 import { Router } from "express";
 
 import { requireAuth } from "../../middlewares/auth.mjs";
-
-import validate from "../../middlewares/validate.mjs";
+import { csrfProtect } from "../../middlewares/csrf.mjs";
+import { validate } from "../../middlewares/validate.mjs";
 
 import * as controller from "../../controllers/marketplace/marketplace.controller.mjs";
 
@@ -36,24 +36,28 @@ router.use(requireAuth);
 
 router.post(
   "/industry/waste",
+  csrfProtect,
   validate(createIndustryWasteListingSchema),
   controller.createIndustryWasteListing,
 );
 
 router.post(
   "/recycler/processing",
+  csrfProtect,
   validate(createRecyclerProcessingListingSchema),
   controller.createRecyclerProcessingListing,
 );
 
 router.post(
   "/recycler/product",
+  csrfProtect,
   validate(createRecyclerProductListingSchema),
   controller.createRecyclerProductListing,
 );
 
 router.post(
   "/buyer/demand",
+  csrfProtect,
   validate(createBuyerDemandListingSchema),
   controller.createBuyerDemandListing,
 );
@@ -68,6 +72,13 @@ router.get(
   "/listings/me",
   validate(listingQuerySchema),
   controller.getMyListings,
+);
+
+router.patch(
+  "/listings/:listingId/close",
+  csrfProtect,
+  validate(listingIdParamSchema),
+  controller.closeMarketplaceListing,
 );
 
 /* ========================================================================== */
@@ -95,28 +106,37 @@ router.get(
 /* DEALS                                                                      */
 /* ========================================================================== */
 
-router.post("/deals", validate(matchListingSchema), controller.createDeal);
+router.post(
+  "/deals",
+  csrfProtect,
+  validate(matchListingSchema),
+  controller.createDeal,
+);
 
 router.post(
   "/deals/:dealId/accept",
+  csrfProtect,
   validate(zodCompatibleDealIdSchema()),
   controller.acceptDeal,
 );
 
 router.patch(
   "/deals/:dealId/stage",
+  csrfProtect,
   validate(updateDealStageSchema),
   controller.updateDealStage,
 );
 
 router.post(
   "/deals/:dealId/complete",
+  csrfProtect,
   validate(completeDealSchema),
   controller.completeDeal,
 );
 
 router.post(
   "/deals/:dealId/cancel",
+  csrfProtect,
   validate(cancelDealSchema),
   controller.cancelDeal,
 );

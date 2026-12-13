@@ -119,6 +119,10 @@ const wasteOfferSchema = new Schema(
       required: true,
       min: 0,
     },
+    remainingQuantityKgPerDay: {
+      type: Number,
+      min: 0,
+    },
     recoverableValue: {
       type: recoverableValueSchema,
     },
@@ -236,6 +240,11 @@ const productOfferSchema = new Schema(
       immutable: true,
     },
 
+    remainingQuantityKgPerDay: {
+      type: Number,
+      min: 0,
+    },
+
     originalQuantityTonnes: {
       type: Number,
       required: true,
@@ -315,6 +324,11 @@ const demandSchema = new Schema(
       required: true,
       min: 0,
       immutable: true,
+    },
+
+    remainingQuantityKgPerDay: {
+      type: Number,
+      min: 0,
     },
 
     originalQuantityTonnes: {
@@ -591,6 +605,37 @@ marketplaceListingSchema.index(
     },
   },
 );
+
+marketplaceListingSchema.pre("validate", function ensureRemainingQuantity(next) {
+  if (
+    this.listingType === "industry_waste" &&
+    this.wasteOffer &&
+    this.wasteOffer.remainingQuantityKgPerDay == null
+  ) {
+    this.wasteOffer.remainingQuantityKgPerDay =
+      this.wasteOffer.availableQuantityKgPerDay;
+  }
+
+  if (
+    this.listingType === "recycler_product" &&
+    this.productOffer &&
+    this.productOffer.remainingQuantityKgPerDay == null
+  ) {
+    this.productOffer.remainingQuantityKgPerDay =
+      this.productOffer.availableQuantityKgPerDay;
+  }
+
+  if (
+    this.listingType === "buyer_demand" &&
+    this.demand &&
+    this.demand.remainingQuantityKgPerDay == null
+  ) {
+    this.demand.remainingQuantityKgPerDay =
+      this.demand.requiredQuantityKgPerDay;
+  }
+
+  next();
+});
 
 const MarketplaceListing = mongoose.model(
   "MarketplaceListing",

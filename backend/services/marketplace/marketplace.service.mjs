@@ -632,10 +632,15 @@ export async function getMarketplaceListings(user, query) {
     });
   }
 
+  if (query.listingType) {
+    filter.listingType = query.listingType;
+  }
+
   const skip = (page - 1) * limit;
 
   const [items, total] = await Promise.all([
     MarketplaceListing.find(filter)
+      .populate("ownerId", "company.name address.city address.state role")
       .sort({
         createdAt: -1,
         _id: -1,
@@ -701,6 +706,41 @@ export async function getMyListings(user, query) {
       hasPreviousPage: page > 1,
     },
   };
+}
+
+export async function closeMarketplaceListing(user, listingId) {
+  const dbUser = await assertActiveUser(user);
+
+  if (!mongoose.isValidObjectId(listingId)) {
+    throw createError("Invalid marketplace listing ID.", 400);
+  }
+
+  const listing = await MarketplaceListing.findOne({
+    _id: listingId,
+    ownerId: dbUser._id,
+  });
+
+  if (!listing) {
+    throw createError("Marketplace listing not found.", 404);
+  }
+
+  const openDealExists = await Deal.exists({
+    $or: [{ sourceListingId: listing._id }, { targetListingId: listing._id }],
+    status: { $in: DEAL_OPEN_STATUSES },
+  });
+
+  if (openDealExists) {
+    throw createError(
+      "Close or cancel open deals on this listing before closing it.",
+      409,
+    );
+  }
+
+  listing.status = "closed";
+  listing.closedAt = listing.closedAt || new Date();
+  await listing.save();
+
+  return listing;
 }
 
 /* ========================================================================== */
@@ -1854,6 +1894,10 @@ export async function getMyDeals(user, query) {
 
   const [items, total] = await Promise.all([
     Deal.find(filter)
+      .populate("seller.userId", "company.name address.city address.state role")
+      .populate("buyer.userId", "company.name address.city address.state role")
+      .populate("sourceListingId", "listingId listingType status")
+      .populate("targetListingId", "listingId listingType status")
       .sort({
         updatedAt: -1,
         _id: -1,
