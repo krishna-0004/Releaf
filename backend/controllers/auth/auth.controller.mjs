@@ -93,6 +93,25 @@ export async function googleCallback(req, res, next) {
   }
 }
 
+const CSRF_TOKEN_PATTERN = /^[a-f0-9]{32,128}$/i;
+
+export function issueCsrfToken(req, res) {
+  const existing = req.cookies?.[AUTH_CONFIG.csrfCookieName];
+  const csrfToken =
+    typeof existing === "string" && CSRF_TOKEN_PATTERN.test(existing)
+      ? existing
+      : generateCsrfToken();
+
+  res.cookie(AUTH_CONFIG.csrfCookieName, csrfToken, csrfCookieOptions);
+
+  return res.status(200).json({
+    success: true,
+    data: {
+      csrfToken,
+    },
+  });
+}
+
 export async function refreshAccessToken(req, res, next) {
   try {
     const refreshCookieName = AUTH_CONFIG.refreshCookieName;
@@ -123,6 +142,7 @@ export async function refreshAccessToken(req, res, next) {
       success: true,
       data: {
         accessToken: result.accessToken,
+        csrfToken,
         user: {
           id: result.user._id,
           role: result.user.role,

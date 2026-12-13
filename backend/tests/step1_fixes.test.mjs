@@ -198,6 +198,23 @@ test("Deal pre-validate rejects same seller/buyer and accepts valid party roles"
   await validDeal.validate();
 });
 
+test("GET /api/auth/csrf issues CSRF cookie and returns token payload", async () => {
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const { port } = server.address();
+    const res = await fetch(`http://127.0.0.1:${port}/api/auth/csrf`);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.success, true);
+    assert.match(body.data.csrfToken, /^[a-f0-9]{64}$/i);
+    const setCookie = res.headers.get("set-cookie") || "";
+    assert.ok(setCookie.includes("releaf_csrf="));
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test("calculateNitrogenScore computes deterministic recovery mass and compliance ratio", () => {
   const result = calculateNitrogenScore({
     ammoniacalN: 50,

@@ -4,6 +4,8 @@ import {
   api,
   setAccessToken,
   clearAccessToken,
+  setCsrfToken,
+  clearCsrfToken,
   normalizeApiError,
 } from "./api.js";
 
@@ -97,6 +99,9 @@ async function performRefresh() {
     }
 
     setAccessToken(nextToken);
+    if (typeof data?.data?.csrfToken === "string" && data.data.csrfToken.trim()) {
+      setCsrfToken(data.data.csrfToken);
+    }
 
     return {
       accessToken: nextToken,
@@ -127,10 +132,12 @@ export async function logout() {
     );
 
     clearAccessToken();
+    clearCsrfToken();
 
     return response.data;
   } catch (error) {
     clearAccessToken();
+    clearCsrfToken();
 
     throw normalizeApiError(
       error,

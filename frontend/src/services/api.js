@@ -18,6 +18,8 @@ export const api = axios.create({
 });
 
 let accessToken = null;
+let csrfTokenMemory = null;
+let csrfInitPromise = null;
 let unauthorizedRefreshHandler = null;
 
 export function setUnauthorizedRefreshHandler(handler) {
@@ -36,9 +38,18 @@ export function getAccessToken() {
   return accessToken;
 }
 
+export function setCsrfToken(token) {
+  csrfTokenMemory =
+    typeof token === "string" && token.trim() ? token.trim() : null;
+}
+
+export function clearCsrfToken() {
+  csrfTokenMemory = null;
+}
+
 const CSRF_COOKIE_NAMES = ["__Host-releaf_csrf", "releaf_csrf"];
 
-export function getCsrfToken() {
+function readCsrfCookie() {
   if (typeof document === "undefined") {
     return null;
   }
@@ -57,12 +68,50 @@ export function getCsrfToken() {
   return null;
 }
 
+export function getCsrfToken() {
+  return csrfTokenMemory || readCsrfCookie();
+}
+
+export async function initializeCsrfToken(forceRefresh = false) {
+  if (!forceRefresh) {
+    const existing = getCsrfToken();
+    if (existing) {
+      return existing;
+    }
+  }
+
+  if (csrfInitPromise) {
+    return csrfInitPromise;
+  }
+
+  csrfInitPromise = (async () => {
+    const response = await api.get("/auth/csrf", { timeout: 10_000 });
+    const token = response?.data?.data?.csrfToken;
+    if (typeof token === "string" && token.trim()) {
+      setCsrfToken(token);
+      return token.trim();
+    }
+    const cookieFallback = readCsrfCookie();
+    if (cookieFallback) {
+      setCsrfToken(cookieFallback);
+      return cookieFallback;
+    }
+    return null;
+  })();
+
+  try {
+    return await csrfInitPromise;
+  } finally {
+    csrfInitPromise = null;
+  }
+}
+
 function isWriteMethod(method) {
   return ["POST", "PUT", "PATCH", "DELETE"].includes(method);
 }
 
 api.interceptors.request.use(
-  (config) => {
+  async (config) => {
     const method = String(config.method || "GET").toUpperCase();
 
     config.headers = config.headers || {};
@@ -72,7 +121,15 @@ api.interceptors.request.use(
     }
 
     if (isWriteMethod(method)) {
-      const csrfToken = getCsrfToken();
+      let csrfToken = getCsrfToken();
+
+      if (!csrfToken) {
+        try {
+          csrfToken = await initializeCsrfToken();
+        } catch {
+          csrfToken = null;
+        }
+      }
 
       if (csrfToken) {
         config.headers["X-CSRF-Token"] = csrfToken;
@@ -90,6 +147,28 @@ api.interceptors.response.use(
     const originalRequest = error?.config;
     const status = error?.response?.status;
     const url = String(originalRequest?.url || "");
+    const method = String(originalRequest?.method || "GET").toUpperCase();
+    const message = String(error?.response?.data?.message || "").toLowerCase();
+
+    if (
+      status === 403 &&
+      originalRequest &&
+      !originalRequest._csrfRetry &&
+      isWriteMethod(method) &&
+      message.includes("csrf")
+    ) {
+      originalRequest._csrfRetry = true;
+      try {
+        const refreshedCsrf = await initializeCsrfToken(true);
+        if (refreshedCsrf) {
+          originalRequest.headers = originalRequest.headers || {};
+          originalRequest.headers["X-CSRF-Token"] = refreshedCsrf;
+          return api(originalRequest);
+        }
+      } catch {
+        // Fall through to normal error handling.
+      }
+    }
 
     const isAuthRefreshOrLogout =
       url.includes("/auth/refresh") || url.includes("/auth/logout");

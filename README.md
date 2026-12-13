@@ -97,7 +97,7 @@ Runs by default on `http://localhost:8000`.
 ```bash
 cd frontend
 cp .env.example .env
-# Set VITE_API_BASE_URL=http://localhost:4000
+# Set VITE_API_URL=http://localhost:4000/api
 npm install
 npm run dev
 ```
@@ -151,7 +151,7 @@ cd frontend && npm run lint && npm run build
 
 | Variable | Description |
 |---|---|
-| `VITE_API_BASE_URL` | Backend API base URL |
+| `VITE_API_URL` | Backend API base URL ending in `/api` (for example `http://localhost:4000/api`) |
 
 ---
 
@@ -160,7 +160,7 @@ cd frontend && npm run lint && npm run build
 ### Backend (`backend/app.mjs`)
 
 - **Health:** `GET /health`, `GET /api/health`
-- **Auth (`/api/auth`):** `GET /google`, `GET /google/callback`, `POST /refresh` (CSRF), `POST /logout` (CSRF)
+- **Auth (`/api/auth`):** `GET /csrf`, `GET /google`, `GET /google/callback`, `POST /refresh` (CSRF), `POST /logout` (CSRF)
 - **Registration (`/api/registration`):** `GET /session`, `GET /status`, `POST /`, `POST /resubmit`
 - **Admin (`/api/admin`):** `GET /registrations`, `GET /registrations/:userId`, `PATCH /registrations/:userId/review`
 - **Audit Logs (`/api/audit-logs`):** `GET /` (Admin)
@@ -216,7 +216,7 @@ cd frontend && npm run lint && npm run build
 - **Root Directory:** `frontend`
 - **Build Command:** `npm run build`
 - **Output Directory:** `dist`
-- **Environment Variable:** `VITE_API_BASE_URL=https://<your-backend>.onrender.com`
+- **Environment Variable:** `VITE_API_URL=https://<your-backend>.onrender.com/api`
 - Ensure SPA fallback rewrites unknown routes to `/index.html` if deep-linking directly to React Router paths.
 
 ### 4. External Keep-Alive Monitor Setup (Required for Sleeping Free Tiers)

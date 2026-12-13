@@ -10,6 +10,7 @@ import {
 } from "../../utils/oauthState.mjs";
 import {
   googleCallback,
+  issueCsrfToken,
   refreshAccessToken,
   logout,
 } from "../../controllers/auth/auth.controller.mjs";
@@ -41,6 +42,19 @@ const refreshLimiter = rateLimit({
     message: "Too many token refresh attempts. Please try again later.",
   },
 });
+
+const csrfLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 60,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many CSRF initialization requests. Please try again later.",
+  },
+});
+
+router.get("/csrf", csrfLimiter, issueCsrfToken);
 
 router.get("/google", authLimiter, beginGoogleOAuth, (req, res, next) => {
   passport.authenticate("google", {
