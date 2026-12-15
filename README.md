@@ -19,16 +19,35 @@ Industrial facilities (distilleries, textiles, dairy, pharmaceuticals, and STPs)
 - **Compliance Early Warning:** Multi-reading trend analyzer (`GET /api/compliance/early-warning`) tracking rising ammoniacal nitrogen trends and threshold proximity across recent facility measurements.
 - **B2B Circular Marketplace & Deal Lifecycle:** Full backend and frontend marketplace connecting `industry_waste` ↔ `recycler_processing` and `recycler_product` ↔ `buyer_demand` listings, weighted match scoring, deal creation, stage progression (`processing` → `dispatched` → `delivered`), atomic remaining-quantity updates, completion, and cancellation (`/api/marketplace/...`).
 - **Notifications & Keep-Alive Monitoring:** In-app notification feed (`/api/notifications`), `/health` endpoints on both backend and AI services, and a timezone-aware active-hours self-ping scheduler (`backend/utils/keepAlive.mjs`).
-- **Demo Preview Pages (Frontend Only):** [IndustryCredits.jsx](frontend/src/pages/credit/IndustryCredits.jsx), [RecyclerCredits.jsx](frontend/src/pages/credit/RecyclerCredits.jsx), and [RecyclerSubsidies.jsx](frontend/src/pages/Subsidies/RecyclerSubsidies.jsx) pull live scores or marketplace listings where available and clearly label unbacked credit/subsidy estimates as `"Demo data"`.
-
 ---
 
 ## Screenshots
 
-No application UI screenshots are currently checked into the repository (`frontend/src/assets/hero.png` is a template asset). Capture screenshots from a running local instance (`npm run dev` in `frontend/`) and place them under `docs/screenshots/` before showcasing externally.
+Application screenshots are available in [`docs/screenshots/`](docs/screenshots/).
+
+| Home | Industry Dashboard |
+|---|---|
+| ![Home page](docs/screenshots/home.png) | ![Industry dashboard](docs/screenshots/industry_dashboard.png) |
+
+| Recycler Dashboard | Buyer Dashboard |
+|---|---|
+| ![Recycler dashboard](docs/screenshots/recyclers_dashboard.png) | ![Buyer dashboard](docs/screenshots/buyers.png) |
 
 ---
 
+## Demo Documents
+
+Sample documents are provided to try the registration and AI document extraction flow. They are for demonstration only and are not valid legal or compliance certificates.
+
+| Role | Document | File |
+|---|---|---|
+| Industry | Consent to Operate (CTO) | [View](docs/demo-documents/Consent_to_Operate_Industry_Distillery_MPCB.pdf) |
+| Recycler | Consent to Operate (CTO) | [View](docs/demo-documents/Consent_to_Operate_Recycler_EnviroCycle_MPCB.pdf) |
+| Buyer | GST Certificate | [View](docs/demo-documents/GST_Registration_Certificate_NPK_Agro_REG06.pdf) |
+
+**How to use:** Sign in with Google, choose a role and upload the matching document. An admin must approve the registration before you can access that role's features.
+
+---
 ## Architecture
 
 ```mermaid
@@ -219,20 +238,6 @@ cd frontend && npm run lint && npm run build
 - **Environment Variable:** `VITE_API_URL=https://<your-backend>.onrender.com/api`
 - Ensure SPA fallback rewrites unknown routes to `/index.html` if deep-linking directly to React Router paths.
 
-### 4. External Keep-Alive Monitor Setup (Required for Sleeping Free Tiers)
-
-> A sleeping Render free-tier web service pauses its Node.js event loop and therefore **cannot wake itself** using its own internal `setInterval` scheduler. The backend's built-in scheduler (`keepAlive.mjs`) helps keep both services warm while awake during `ACTIVE_HOURS`, but an **external monitor** is required to wake them after sleep or restarts.
-
-Recommended setup (e.g., **UptimeRobot**, **Better Stack**, or **cron-job.org**):
-
-1. Create **two HTTP(S) monitors**:
-   - Monitor 1: `GET https://<your-backend>.onrender.com/health`
-   - Monitor 2: `GET https://<your-ai-service>.onrender.com/health`
-2. Set the check interval to **5 minutes** (matching free-tier idle timeouts).
-3. Set request timeout to **10–15 seconds** (Render cold starts may exceed 5s initially).
-4. Treat HTTP `200` as healthy (`/health` on the backend returns `503` if MongoDB is disconnected, so alerts surface DB outages too).
-5. Optionally configure maintenance windows on the external monitor to align with your `ACTIVE_HOURS` window in `ACTIVE_TIMEZONE` so free instance hours are conserved outside working hours.
-
 ---
 
 ## Roadmap
@@ -243,4 +248,4 @@ The following components have Mongoose schemas or UI placeholders on disk but ar
 - **Admin User Directory, Account Suspension, & Profile/My Documents Endpoints** (currently `WorkspacePlaceholder` routes in `AppRoutes.jsx`)
 - **Subsidy Scheme Registry & Subsidy Agent** (`backend/models/subsidyScheme.model.mjs`)
 - **Restoration Sites, Claims, & Knowledge Base** (`restorationSite.model.mjs`, `restorationClaims.model.mjs`, `restorationKnowledge.model.mjs`)
-- **Planned AI Agents (Not Yet Implemented):** Plain-Language Explainer Agent, Registration Trust Agent, Credit Verification Assist Agent, Subsidy Eligibility Agent, and Restoration Matching Agent.
+- **Planned AI Agents:** Plain-Language Explainer Agent, Registration Trust Agent, Credit Verification Assist Agent, Subsidy Eligibility Agent, and Restoration Matching Agent.
